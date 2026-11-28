@@ -56,6 +56,10 @@ const log = Logger.namespace('Nicklist');
 // is cheaper than inserting each user
 const MAX_INCREMENTAL_CHANGES = 200;
 
+// Where the nicklist of each buffer was scrolled to (buffer id -> anchor, see captureAnchor), so
+// that coming back to a buffer shows the same users
+const savedPositions = new Map();
+
 // Sort order: highest prefix first, then (if nicklistGroupAway) present before away, then nick
 function compareEntries(a, b) {
     return (a.rank - b.rank) || (a.away - b.away) || Misc.strCompare(a.key, b.key);
@@ -99,6 +103,13 @@ export default {
         this.sorted = { list: [], entries: new Map(), signature: '', stamp: 0 };
         this.resetUsers();
         this.$watch(() => this.trackUsers(), () => this.syncUsers());
+    },
+    mounted() {
+        this.restorePosition();
+    },
+    beforeUnmount() {
+        // The sidebar shows something else or closes
+        this.savePosition();
     },
     methods: {
         // Reads everything the order depends on, so that the watcher set in created() runs
@@ -191,7 +202,14 @@ export default {
         syncUsers() {
             const s = this.sorted;
             if (this.sortSignature() !== s.signature) {
+                const bufferChanged = s.bufferId !== this.buffer.id;
+                if (bufferChanged) {
+                    this.savePosition();
+                }
                 this.resetUsers();
+                if (bufferChanged) {
+                    this.restorePosition();
+                }
                 return;
             }
 
@@ -265,7 +283,7 @@ export default {
             const index = vlist.findItemIndex(offset);
             for (let i = index; i < list.length; i++) {
                 if (!stale.has(list[i])) {
-                    return { user: list[i].user, shift: offset - vlist.getItemOffset(i) };
+                    return { user: list[i].user, shift: offset - vlist.getItemOffset(i), offset };
                 }
             }
             return null;
@@ -278,14 +296,40 @@ export default {
             }
             this.$nextTick(() => {
                 const vlist = this.$refs.vlist;
-                const entry = this.sorted.entries.get(anchor.user);
-                const index = entry ? this.sorted.list.indexOf(entry) : -1;
-                if (!vlist || index === -1) {
+                if (!vlist) {
                     return;
                 }
-                const offset = vlist.getItemOffset(index) + anchor.shift;
+                const entry = this.sorted.entries.get(anchor.user);
+                const index = entry ? this.sorted.list.indexOf(entry) : -1;
+                // The anchor user left meanwhile: the same scroll offset is the closest
+                const offset = index === -1 ?
+                    anchor.offset :
+                    vlist.getItemOffset(index) + anchor.shift;
                 if (Math.abs(offset - vlist.scrollOffset) >= 1) {
                     vlist.scrollTo(offset);
+                }
+            });
+        },
+        // Remembers which users this buffer's nicklist shows (sorted.bufferId: the list may
+        // already have the props of the next buffer)
+        savePosition() {
+            const anchor = this.captureAnchor(new Set());
+            if (anchor) {
+                savedPositions.set(this.sorted.bufferId, anchor);
+            } else {
+                savedPositions.delete(this.sorted.bufferId);
+            }
+        },
+        // Shows the users seen last time in this buffer, or the top of the list
+        restorePosition() {
+            const anchor = savedPositions.get(this.buffer.id);
+            if (anchor) {
+                this.restoreAnchor(anchor);
+                return;
+            }
+            this.$nextTick(() => {
+                if (this.$refs.vlist && this.$refs.vlist.scrollOffset > 0) {
+                    this.$refs.vlist.scrollTo(0);
                 }
             });
         },
