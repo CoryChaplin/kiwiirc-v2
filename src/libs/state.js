@@ -836,12 +836,13 @@ function createNewState() {
                     }
                     bufUsers[userObj.nick.toUpperCase()] = userObj;
 
-                    // Add the buffer to the users buffer list
+                    // Add the buffer to the users buffer list. Reactive so that the nicklist
+                    // follows channel mode changes (they replace .modes, see IrcClient)
                     if (!userObj.buffers[buffer.id]) {
-                        userObj.buffers[buffer.id] = {
+                        userObj.buffers[buffer.id] = shallowReactive({
                             modes: modes || [],
                             buffer: buffer,
-                        };
+                        });
                     } else {
                         userObj.buffers[buffer.id].modes = modes || [];
                     }
@@ -867,12 +868,12 @@ function createNewState() {
 
                 buffer.addUser(userObj);
 
-                // Add the buffer to the users buffer list
+                // Add the buffer to the users buffer list (reactive, as in addMultipleUsersToBuffer)
                 if (!userObj.buffers[buffer.id]) {
-                    userObj.buffers[buffer.id] = {
+                    userObj.buffers[buffer.id] = shallowReactive({
                         modes: modes || [],
                         buffer: buffer,
-                    };
+                    });
                 } else {
                     userObj.buffers[buffer.id].modes = modes || [];
                 }
