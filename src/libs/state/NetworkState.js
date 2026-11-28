@@ -67,6 +67,9 @@ export default class NetworkState {
         // Pending prviate messages awaiting whois operator check
         def(this, 'pendingPms', [], false);
 
+        // Users currently typing in any buffer, maintained by UserState.typingStatus()
+        def(this, 'typingUsers', shallowReactive(new Set()), false);
+
         bufferDict.networks[this.id] = shallowReactive([]);
 
         // eslint-disable-next-line no-constructor-return
