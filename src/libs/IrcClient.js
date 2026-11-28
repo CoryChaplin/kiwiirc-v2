@@ -854,13 +854,14 @@ function clientMiddleware(state, network) {
                         return;
                     }
 
-                    // Add all the user channel modes
-                    let modes = user.buffers[buffer.id].modes;
-                    eventUser.channel_modes.forEach((mode) => {
-                        if (modes.indexOf(mode) === -1) {
-                            modes.push(mode);
-                        }
-                    });
+                    // Add all the user channel modes. A new array, so that the nicklist sees it
+                    let userBuffer = user.buffers[buffer.id];
+                    let newModes = eventUser.channel_modes.filter((mode) => (
+                        userBuffer.modes.indexOf(mode) === -1
+                    ));
+                    if (newModes.length > 0) {
+                        userBuffer.modes = userBuffer.modes.concat(newModes);
+                    }
 
                     Object.keys(user.whoFlags).forEach((flag) => {
                         if (typeof eventUser[flag] === 'boolean') {
@@ -1111,14 +1112,15 @@ function clientMiddleware(state, network) {
                         let user = state.getUser(network.id, mode.param);
                         if (user) {
                             let adding = mode.mode[0] === '+';
-                            let modes = user.buffers[buffer.id].modes;
-                            let modeIdx = modes.indexOf(prefix.mode);
+                            let userBuffer = user.buffers[buffer.id];
+                            let modeIdx = userBuffer.modes.indexOf(prefix.mode);
 
-                            // Add or remove the mode from the users mode list
+                            // Add or remove the mode from the users mode list. A new array, so
+                            // that the nicklist and the prefix shown next to the nick update
                             if (adding && modeIdx === -1) {
-                                modes.push(prefix.mode);
+                                userBuffer.modes = userBuffer.modes.concat(prefix.mode);
                             } else if (!adding && modeIdx > -1) {
-                                modes.splice(modeIdx, 1);
+                                userBuffer.modes = userBuffer.modes.filter((m) => m !== prefix.mode);
                             }
                         }
 
