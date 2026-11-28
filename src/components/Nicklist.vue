@@ -42,6 +42,7 @@
 <script>
 'kiwi public';
 
+import { toRaw } from 'vue';
 import { VList } from 'virtua/vue';
 
 import Logger from '@/libs/Logger';
@@ -50,6 +51,15 @@ import * as Misc from '@/helpers/Misc';
 import NicklistUser from './NicklistUser';
 
 const log = Logger.namespace('Nicklist');
+
+// Above this many joins/parts/changes at once (netsplit, reconnect), sorting the whole list again
+// is cheaper than inserting each user
+const MAX_INCREMENTAL_CHANGES = 200;
+
+// Sort order: highest prefix first, then (if nicklistGroupAway) present before away, then nick
+function compareEntries(a, b) {
+    return (a.rank - b.rank) || (a.away - b.away) || Misc.strCompare(a.key, b.key);
+}
 
 export default {
     components: {
@@ -62,100 +72,15 @@ export default {
             self: this,
             userFilter: '',
             userFilterVisible: false,
+            // Bumped when the sorted list changes. The list itself is not reactive: see syncUsers()
+            listVersion: 0,
         };
     },
     computed: {
         sortedUsers() {
-            // Get a list of network prefixes and give them a rank number
-            const netPrefixes = this.network.ircClient.network.options.PREFIX;
-            const prefixOrders = Object.create(null);
-            netPrefixes.forEach((prefix, idx) => {
-                prefixOrders[prefix.mode] = idx;
-            });
-
-            // A few things here:
-            // * Since vuejs will sort in-place and update views when .sort is called
-            //   on an array, clone it first so that we have a plain array to sort
-            // * Keep a map of uppercase nicks to we don't need to call .toUpperCase()
-            //   on each one all the time. This is a hot function!
-            const nickMap = Object.create(null);
-            const users = [];
-            const bufferUsers = this.buffer.users;
-            const nickFilter = this.userFilter.toUpperCase();
-
-            Object.entries(bufferUsers).forEach(([uppercaseNick, user]) => {
-                nickMap[user.nick] = uppercaseNick;
-                if (!nickFilter || uppercaseNick.indexOf(nickFilter) !== -1) {
-                    users.push(user);
-                }
-            });
-
-            const bufferId = this.buffer.id;
-            const groupAway = this.$state.setting('nicklistGroupAway');
-            return users.sort((a, b) => {
-                const bufferA = a.buffers[bufferId];
-                const bufferB = b.buffers[bufferId];
-
-                if (!bufferA) {
-                    const msg = 'Nicklist.sortedUsers() User A does not have the buffer in its list!';
-                    log.error(msg, a.nick, a.buffers);
-                    return -1;
-                }
-                if (!bufferB) {
-                    const msg = 'Nicklist.sortedUsers() User B does not have the buffer in its list!';
-                    log.error(msg, b.nick, b.buffers);
-                    return 1;
-                }
-
-                const modesA = bufferA.modes;
-                const modesB = bufferB.modes;
-
-                // Neither user has a prefix, compare text
-                if (modesA.length === 0 && modesB.length === 0) {
-                    // Compare away status
-                    if (groupAway) {
-                        if (a.away && !b.away) {
-                            return 1;
-                        }
-                        if (!a.away && b.away) {
-                            return -1;
-                        }
-                    }
-
-                    return Misc.strCompare(nickMap[a.nick], nickMap[b.nick]);
-                }
-
-                // Compare via prefixes..
-                if (modesA.length > 0 && modesB.length === 0) {
-                    return -1;
-                }
-
-                if (modesA.length === 0 && modesB.length > 0) {
-                    return 1;
-                }
-
-                // Both users have a prefix so find the highest ranking one
-                const aP = prefixOrders[this.buffer.userMode(a)];
-                const bP = prefixOrders[this.buffer.userMode(b)];
-                if (aP > bP) {
-                    return 1;
-                } else if (aP < bP) {
-                    return -1;
-                }
-
-                // Prefixes are the same, compare away status
-                if (groupAway) {
-                    if (a.away && !b.away) {
-                        return 1;
-                    }
-                    if (!a.away && b.away) {
-                        return -1;
-                    }
-                }
-
-                // Prefixes are the same, resort to comparing text
-                return Misc.strCompare(nickMap[a.nick], nickMap[b.nick]);
-            });
+            // eslint-disable-next-line no-unused-expressions
+            this.listVersion;
+            return this.sorted.list.map((entry) => entry.user);
         },
         allUsersCount() {
             return Object.keys(this.buffer.users).length;
@@ -167,7 +92,203 @@ export default {
             return this.buffer.setting('coloured_nicklist');
         },
     },
+    created() {
+        // The sorted users, kept up to date incrementally. Sorting a big channel again on every
+        // join or part took ~16 ms for 3000 users (mostly Intl.Collator comparisons).
+        // list: entries { user, key, rank, away, stamp } in display order. entries: user -> entry
+        this.sorted = { list: [], entries: new Map(), signature: '', stamp: 0 };
+        this.resetUsers();
+        this.$watch(() => this.trackUsers(), () => this.syncUsers());
+    },
     methods: {
+        // Reads everything the order depends on, so that the watcher set in created() runs
+        // syncUsers() when a user joins, leaves, or changes nick, channel modes or away status
+        trackUsers() {
+            // Runs on every change of a big channel: only the reads that matter are tracked
+            // (the list of nicks, then each user's modes and away status), the rest goes
+            // through the raw objects
+            const bufferId = this.buffer.id;
+            const groupAway = this.$state.setting('nicklistGroupAway');
+            const users = toRaw(this.buffer.users);
+            let tracked = this.userFilter.length + Object.keys(this.buffer.users).length;
+            Object.keys(users).forEach((key) => {
+                const user = users[key];
+                const userBuffer = toRaw(user).buffers[bufferId];
+                if (userBuffer) {
+                    tracked += userBuffer.modes.length;
+                }
+                if (groupAway && user.away) {
+                    tracked++;
+                }
+            });
+            // A new object each time, so that every change runs the watcher callback
+            return { tracked };
+        },
+        // What the whole order depends on: when it changes, the list is sorted again
+        sortSignature() {
+            const prefixes = this.network.ircClient.network.options.PREFIX;
+            return [
+                this.buffer.id,
+                this.userFilter.toUpperCase(),
+                this.$state.setting('nicklistGroupAway') ? 1 : 0,
+                prefixes.map((prefix) => prefix.mode).join(''),
+            ].join('|');
+        },
+        // Position of the user's highest prefix in the network PREFIX list, or after all known
+        // prefixes for unknown modes, or last without modes
+        rankOf(user) {
+            const s = this.sorted;
+            const userBuffer = user.buffers[s.bufferId];
+            if (!userBuffer) {
+                log.error('Nicklist: user does not have the buffer in its list!', user.nick, user.buffers);
+                return s.noModeRank;
+            }
+            if (userBuffer.modes.length === 0) {
+                return s.noModeRank;
+            }
+            let rank = s.noModeRank - 1;
+            userBuffer.modes.forEach((mode) => {
+                const order = s.prefixOrders[mode];
+                if (order !== undefined && order < rank) {
+                    rank = order;
+                }
+            });
+            return rank;
+        },
+        makeEntry(user, key) {
+            const away = this.sorted.groupAway && user.away ? 1 : 0;
+            return { user, key, rank: this.rankOf(user), away, stamp: this.sorted.stamp };
+        },
+        resetUsers() {
+            const s = this.sorted;
+            const prefixes = this.network.ircClient.network.options.PREFIX;
+            s.signature = this.sortSignature();
+            s.bufferId = this.buffer.id;
+            s.filter = this.userFilter.toUpperCase();
+            s.groupAway = !!this.$state.setting('nicklistGroupAway');
+            s.prefixOrders = Object.create(null);
+            prefixes.forEach((prefix, idx) => {
+                s.prefixOrders[prefix.mode] = idx;
+            });
+            s.noModeRank = prefixes.length + 1;
+
+            const users = toRaw(this.buffer.users);
+            const list = [];
+            s.entries = new Map();
+            Object.keys(users).forEach((key) => {
+                if (s.filter && key.indexOf(s.filter) === -1) {
+                    return;
+                }
+                const entry = this.makeEntry(users[key], key);
+                s.entries.set(entry.user, entry);
+                list.push(entry);
+            });
+            s.list = list.sort(compareEntries);
+            this.listVersion++;
+        },
+        // Applies joins, parts and changes to the sorted list: each changed user is removed and
+        // inserted again at its place, instead of sorting the whole list
+        syncUsers() {
+            const s = this.sorted;
+            if (this.sortSignature() !== s.signature) {
+                this.resetUsers();
+                return;
+            }
+
+            const users = toRaw(this.buffer.users);
+            const stale = new Set();
+            const added = [];
+            // Entries still in the channel get the new stamp, the others have left
+            s.stamp = (s.stamp || 0) + 1;
+            Object.keys(users).forEach((key) => {
+                if (s.filter && key.indexOf(s.filter) === -1) {
+                    return;
+                }
+                const user = users[key];
+                const current = s.entries.get(user);
+                if (current) {
+                    current.stamp = s.stamp;
+                    const away = s.groupAway && user.away ? 1 : 0;
+                    if (current.key === key && current.away === away && current.rank === this.rankOf(user)) {
+                        return;
+                    }
+                    stale.add(current);
+                }
+                added.push(this.makeEntry(user, key));
+            });
+            s.entries.forEach((entry) => {
+                if (entry.stamp !== s.stamp) {
+                    stale.add(entry);
+                }
+            });
+            if (stale.size === 0 && added.length === 0) {
+                return;
+            }
+
+            const anchor = this.captureAnchor(stale);
+            if (stale.size + added.length > MAX_INCREMENTAL_CHANGES) {
+                this.resetUsers();
+            } else {
+                if (stale.size > 0) {
+                    s.list = s.list.filter((entry) => !stale.has(entry));
+                    stale.forEach((entry) => s.entries.delete(entry.user));
+                }
+                added.forEach((entry) => {
+                    // Binary search for the first entry that sorts after this one
+                    let low = 0;
+                    let high = s.list.length;
+                    while (low < high) {
+                        const middle = Math.floor((low + high) / 2);
+                        if (compareEntries(s.list[middle], entry) <= 0) {
+                            low = middle + 1;
+                        } else {
+                            high = middle;
+                        }
+                    }
+                    s.list.splice(low, 0, entry);
+                    s.entries.set(entry.user, entry);
+                });
+                this.listVersion++;
+            }
+            this.restoreAnchor(anchor);
+        },
+        // The user shown at the top of the list, and how far it is scrolled past its row. Joins
+        // and parts above it would otherwise shift every visible row up or down
+        captureAnchor(stale) {
+            const vlist = this.$refs.vlist;
+            // At the very top, let new users (ops joining...) show instead of keeping the position
+            if (!vlist || vlist.scrollOffset <= 0) {
+                return null;
+            }
+            const offset = vlist.scrollOffset;
+            const list = this.sorted.list;
+            const index = vlist.findItemIndex(offset);
+            for (let i = index; i < list.length; i++) {
+                if (!stale.has(list[i])) {
+                    return { user: list[i].user, shift: offset - vlist.getItemOffset(i) };
+                }
+            }
+            return null;
+        },
+        // Scrolls so that the anchor user stays where it was on screen. Runs after the render so
+        // that the list has its new items, and before the browser paints
+        restoreAnchor(anchor) {
+            if (!anchor) {
+                return;
+            }
+            this.$nextTick(() => {
+                const vlist = this.$refs.vlist;
+                const entry = this.sorted.entries.get(anchor.user);
+                const index = entry ? this.sorted.list.indexOf(entry) : -1;
+                if (!vlist || index === -1) {
+                    return;
+                }
+                const offset = vlist.getItemOffset(index) + anchor.shift;
+                if (Math.abs(offset - vlist.scrollOffset) >= 1) {
+                    vlist.scrollTo(offset);
+                }
+            });
+        },
         openQuery(user) {
             const buffer = this.$state.addBuffer(this.buffer.networkid, user.nick);
             this.$state.setActiveBuffer(buffer.networkid, buffer.name);
