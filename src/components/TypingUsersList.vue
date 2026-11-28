@@ -2,7 +2,7 @@
     <div class="kiwi-typinguserslist">
         <span
             v-for="(user, idx) in typingUsers"
-            :key="user.key"
+            :key="user.id"
             :style="{ color: userColour(user) }"
         >
             {{ user.nick }}{{ typingUsers.length - 1 > idx ? ',' : '' }}
@@ -20,19 +20,20 @@ export default {
     },
     props: ['buffer'],
     computed: {
-        users() {
-            if (this.buffer.isQuery()) {
-                // if this is a query return the target as users
-                let network = this.$state.getActiveNetwork();
-                let user = this.$state.getUser(network.id, this.buffer.name);
-                return user ? { [user.nick]: user } : {};
-            }
-            return this.buffer.users;
-        },
         typingUsers() {
-            let myNick = this.$state.getActiveNetwork().nick;
-            return Object.values(this.users).filter((u) => u.nick !== myNick
-                && u.typingStatus(this.buffer.name).status);
+            // Only goes through the users typing somewhere, not through every user of the
+            // channel: big channels would be scanned again on every join or part
+            const network = this.buffer.getNetwork();
+            const myNick = network.nick.toUpperCase();
+            const bufferName = this.buffer.name.toUpperCase();
+            return Array.from(network.typingUsers).filter((user) => {
+                const nick = user.nick.toUpperCase();
+                // In a query, only the other side. In a channel, only users still in it
+                const inBuffer = this.buffer.isQuery() ?
+                    nick === bufferName :
+                    this.buffer.users[nick] === user;
+                return nick !== myNick && inBuffer && user.typingStatus(bufferName).status;
+            });
         },
     },
     methods: {

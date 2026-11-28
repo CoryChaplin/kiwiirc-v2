@@ -27,7 +27,9 @@ export default class UserState {
         this.buffers = Object.create(null);
         this.hasWhois = false;
         this.hasWhoFlags = false;
-        this.typingState = Object.create(null);
+        // Typing status per target (uppercase channel or nick). Reactive, with entries replaced
+        // rather than mutated when the status changes, so that the indicators update
+        this.typingState = shallowReactive(Object.create(null));
         this.ignore = false;
 
         this.avatarCache = null;
@@ -146,28 +148,37 @@ export default class UserState {
 
     typingStatus(_target, status) {
         let target = _target.toUpperCase();
-        if (!status) {
-            return this.typingState[target] || { status: '' };
-        }
-
         let typing = this.typingState[target];
-        if (!typing) {
-            this.typingState[target] = { started: 0, status: '' };
-            typing = this.typingState[target];
+        if (!status) {
+            return typing || { status: '' };
         }
 
-        if (typing.timeout) {
+        // Every message sends a 'done' (see TypingMiddleware): nothing to change if not typing
+        if (status === 'done' && !typing) {
+            return null;
+        }
+
+        if (typing?.timeout) {
             clearTimeout(typing.timeout);
             typing.timeout = null;
         }
 
+        const network = this.state.getNetwork(this.networkid);
         if (status === 'done') {
             delete this.typingState[target];
+            if (Object.keys(this.typingState).length === 0) {
+                network?.typingUsers.delete(this);
+            }
             return null;
         }
 
-        typing.started = Date.now();
-        typing.status = status;
+        if (typing?.status === status) {
+            typing.started = Date.now();
+        } else {
+            typing = { started: Date.now(), status, timeout: null };
+            this.typingState[target] = typing;
+        }
+        network?.typingUsers.add(this);
 
         // Paused state gets a longer timeout as it's usually someone stopping typing
         // to think about their words
