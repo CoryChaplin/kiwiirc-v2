@@ -104,6 +104,8 @@ export default {
         // list: entries { user, key, rank, away, stamp } in display order. entries: user -> entry
         // Set outside data() so that Vue does not observe it
         this.sorted = { list: [], entries: new Map(), signature: '', stamp: 0 };
+        // The list's scroll offset at its last scroll event, see scrollOffset()
+        this.lastScrollTop = 0;
         this.resetUsers();
         // Created before the render watcher, so it runs first in a flush: captureAnchor() sees
         // the list as it is on screen
@@ -113,10 +115,12 @@ export default {
         // RecycleScroller sets its height in a $nextTick of its own mount, then renders it: wait
         // for that, or scrolling down would be clamped to 0
         this.$nextTick(() => this.restorePosition());
+        this.$refs.scroller.$el.addEventListener('scroll', this.onScroll, { passive: true });
     },
     beforeDestroy() {
         // The sidebar shows something else or closes
         this.savePosition();
+        this.$refs.scroller.$el.removeEventListener('scroll', this.onScroll);
     },
     methods: {
         // Reads everything the order depends on, so that the watcher set in created() runs
@@ -282,8 +286,7 @@ export default {
         // The user shown at the top of the list, and how far it is scrolled past its row. Joins
         // and parts above it would otherwise shift every visible row up or down
         captureAnchor(stale) {
-            const scroller = this.$refs.scroller;
-            const offset = scroller ? scroller.$el.scrollTop : 0;
+            const offset = this.scrollOffset();
             // At the very top, let new users (ops joining...) show instead of keeping the position
             if (offset <= 0) {
                 return null;
@@ -296,6 +299,19 @@ export default {
                 }
             }
             return null;
+        },
+        // How far the list is scrolled. When the sidebar closes, Vue 2 takes the list out of the
+        // page before beforeDestroy runs, and a detached element reads 0: the offset seen at the
+        // last scroll event is used instead
+        scrollOffset() {
+            const scroller = this.$refs.scroller;
+            if (scroller && scroller.$el.isConnected) {
+                return scroller.$el.scrollTop;
+            }
+            return this.lastScrollTop;
+        },
+        onScroll() {
+            this.lastScrollTop = this.$refs.scroller.$el.scrollTop;
         },
         // Scrolls so that the anchor user stays where it was on screen. Runs after the render, so
         // that the scroller has its new height, and before the browser paints
