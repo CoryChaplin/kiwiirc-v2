@@ -554,7 +554,7 @@ function createNewState() {
                 if (buffer.isQuery()) {
                     let remainingBuffers = state.getBuffersWithUser(network.id, buffer.name);
                     if (remainingBuffers.length === 0) {
-                        state.removeUser(network.d, {
+                        state.removeUser(network.id, {
                             nick: buffer.name,
                         });
                     }
