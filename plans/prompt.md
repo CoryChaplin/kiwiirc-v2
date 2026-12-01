@@ -1,5 +1,61 @@
 # KiwiIRC – Complete Application Modernisation & Architectural Recreation
 
+## 0. Starting Point & Prior Work
+
+Read this section first. It describes what the branch actually contains, so that no stage starts from a wrong assumption.
+
+### The branch
+
+This branch is upstream `master` plus three temporary folders. The application in `src/` is still the **Vue 2.7** application:
+
+- Vue 2.7, built with `@vue/cli-service` 5 (webpack under the hood), configured by `vue.config.js`.
+- Jest 27 through `vue-cli-service test:unit`.
+- Yarn 1.
+- Font Awesome 4.7 webfonts, `vue-virtual-scroller`, Tinycon, full Lodash.
+- Three message layouts: Modern, Compact and Inline.
+
+**The Vue 2 to Vue 3 migration is part of this work.** It is not already done.
+
+The temporary folders are:
+
+- `build-temp/`: a standalone webpack build (no Vue CLI) taken from the earlier Vue 3 work (`vue3-20260317-all`, see below). It omits Lexical and uses the upstream `virtua` package instead of the `ItsOnlyBinary/virtua#vue3-kiwiirc` fork. Find out why the fork existed before dropping it.
+- `docs-temp/irc-specifications/` and `docs-temp/ircv3-specifications/`: the reference specifications.
+- `plans/`: this prompt, and the planning files described in section 20.
+
+Delete `build-temp/` and `docs-temp/` at the end of the modernisation, once nothing refers to them.
+
+### Earlier Vue 3 work to use as reference
+
+A lot of Vue 3 work already exists on other branches. Do not merge it blindly, because this is a recreation. Do read it before designing the same area again: it records solved problems, rejected approaches and bugs that were already found once.
+
+Read it with git (`git fetch <remote>`, `git log -p`, `git show`), not through the GitHub web interface.
+
+In `ItsOnlyBinary/kiwiirc` (normally the `origin` remote):
+
+| Branch | Contents |
+|---|---|
+| `vue3-20260317-all` | Combined Vue 3 port: new build system, Vue 3 compliant code, Font Awesome 7, loading splash screen, new StateBrowser, virtua message list, Lexical input |
+| `vue3-20260317-lexical` | Lexical IRC input: code nodes, boundary tracking, clipboard, and `Html2Irc.js` improvements |
+| `vue3-20260317-virtua` | virtua message list |
+| `vue3-20260317-statebrowser` | New StateBrowser |
+| `vue3-20260317-vitest` | Switch from Jest to Vitest |
+| `vue3-20260301-state` | New `state.js` |
+| `vue3-20260301-kiwi-require` | `kiwi.require` working with the new build |
+| `vue3-20260301-tanstack` | Alternative message list using TanStack Virtual |
+| `vue3-20250326-typingusers` | Typing users list |
+| `vue3-20250226-labelled-response` | IRCv3 labelled-response experiment |
+| `vue3-20250321-espluging` | Experiment injecting code into `__webpack_require__` for plugins |
+
+In `CoryChaplin/kiwiirc-v2`:
+
+- `europnet-vue3`: `vue3-20260317-all` plus fixes found while running the Vue 3 port in production. Ignore the europnet-specific commits (theme, branding). The fixes are listed under "Known Vue 3 pitfalls" in section 3.
+- `esm-plugins-proto`: an ES module plugin API without CommonJS, built on top of `europnet-vue3` (see section 5).
+
+Plugins already ported to Vue 3 ES module plugins (branch `vue3-esm`):
+
+- `CoryChaplin/kiwiirc-plugin-asl`
+- `CoryChaplin/plugin-emojis`
+
 ## 1. Overall Objective
 
 > **This prompt is a baseline, not a restriction.** It lists known goals and pain points, but it is certainly incomplete. There are improvements the author has not thought of, or knows are needed but has not written down. Everything is open to improvement, replacement or removal, and new features are welcome. Proactively identify and propose further improvements in architecture, UX, accessibility, performance, security, IRC features, developer experience, documentation and anything else you find. Record them in the plans, with reasoning. Implement those that are clearly beneficial and consistent with the direction here. Record the larger or more uncertain ones in `revisit-decisions.md`, or ask. Do not treat the absence of something from this prompt as a reason not to do it.
@@ -47,17 +103,65 @@ Identify technical debt, architectural problems, performance bottlenecks and opp
 
 Produce a comprehensive modernisation plan before beginning substantial implementation.
 
-### Use swarms to control context usage
+### Use agents to control context, within a strict budget
 
-The codebase has a large number of files, so investigation and planning must not be done in a single context.
+The codebase has a large number of files, so investigation and planning must not be done in a single context. But usage limits are a hard constraint. A run that hits the limit loses every agent still running, so work must be staged, capped and resumable.
 
-- Use swarms (parallel agents and subagents) when investigating the codebase, writing the plan outline, and writing the individual plans. Do not read the whole codebase into one context.
-- First produce a short plan outline (phases, dependencies and ownership), then assign each plan, subsystem or area of the codebase to its own agent. Each agent reads only the files relevant to its area.
-- Give each agent a clear, self-contained brief: what it owns, which files and docs to read, the expected output file in `plans`, and what done looks like. Agents should write their findings into the plan files, not return large amounts of text.
-- Have agents return only concise summaries. Details stay in the plan files, and shared knowledge goes into `plan-memory.md`.
-- Use a separate reviewing agent to cross-check plans for conflicts, gaps and dependency problems between phases.
-- Apply the same approach during implementation where work is large or spans many files: delegate independent areas, and keep the coordinating context small.
-- Avoid conflicting edits: assign each agent distinct files, and have a single owner for shared files such as `plan-memory.md`, `revisit-decisions.md` and `irc-framework-improvements.md` (or have agents append via the coordinator).
+**Stages.** Run one stage per session. Stop after each stage, update `plan-memory.md`, and do not chain all stages in one run.
+
+1. **Map.** The coordinator alone writes `plans/codebase-map.md`: directory map, key modules, entry points, conventions, and a summary of the prior work in section 0. It also splits this prompt into `plans/requirements/<area>.md` files, so that later agents read only the requirements for their area. Every later agent reads the map instead of scanning the tree again.
+2. **Outline.** Write `plans/outline.md`: a fixed list of plans (aim for 10 to 15), their phases, dependencies, owners, and the v3.0 or v3.x classification (see "Scope and priorities" below). Do not create more plans later without recording why in `plan-memory.md`.
+3. **Investigation and plans.** Run in batches, one agent per plan.
+4. **Cross-plan review.** One agent checks the plans for conflicts, gaps and dependency problems between phases. It also checks the plans' factual claims against the code, because agents sometimes describe code that does not exist.
+
+**Agent rules.**
+
+- **Concurrency cap:** never run more than 3 agents at once. Start the next batch only when the previous one has finished and its output is on disk.
+- **Model tiering:** use Haiku or Sonnet at low or medium effort for file discovery and fact gathering. Use Opus for the outline, architectural decisions and the cross-plan review. State the model and effort in every agent brief.
+- **Small briefs:** each brief is self-contained and says:
+  - what the agent owns;
+  - the exact files and documents to read (a list of paths, not "investigate X");
+  - the output file in `plans`;
+  - what done looks like.
+- **Small returns:** agents return at most 150 words: the path they wrote, its status, and any blocking questions. Details stay in the plan files.
+- **Write early, write often:** each agent creates its output file immediately, with a `status: in-progress` header, and adds findings section by section. An agent that is stopped must leave usable partial output.
+- **Resumable:** before starting any task, check `plans/` and `plan-memory.md`. Skip anything marked `status: done`, and continue anything `in-progress` from where it stopped. Never regenerate a finished plan unless asked.
+- **Shared files:** only the coordinator writes `plan-memory.md`, `revisit-decisions.md`, `irc-framework-improvements.md` and `questions.md`. Agents put their contributions in their return or in their own plan file.
+
+**Implementation.** Agents may investigate in parallel, but only one agent at a time changes code on the branch. This avoids conflicting edits without needing worktrees.
+
+### Scope and priorities
+
+This prompt describes more than one release. In the outline, classify every requirement as either:
+
+- **v3.0 (release blocker):** required before v3.0 can be released.
+- **v3.x (follow-up):** can ship after v3.0 without forcing a later redesign.
+
+Record the classification in `plans/outline.md`, and add it to `questions.md` for the maintainer to confirm.
+
+Proposed default (to confirm):
+
+- **v3.x candidates:**
+  - use as an importable module in other Vue 3 projects;
+  - the MediaViewer popout and floating window;
+  - the three additional themes;
+  - the Bubbles layout;
+  - IRCv3 features that are not supported today, other than those listed below.
+- **v3.0 must include:**
+  - Vue 3;
+  - the build system decision;
+  - the plugin API, with module replacement;
+  - the state redesign;
+  - virtualisation;
+  - the Lexical input;
+  - the CSS and theme architecture, with the nine classic themes;
+  - the recurring pain points in section 18;
+  - accessibility basics;
+  - the documentation.
+
+v3.0 is finished when every v3.0 item meets its acceptance criteria and the verification gate in section 21 passes.
+
+Design v3.0 so that v3.x items can be added without rework. For example, the theme token system must already be able to express High Contrast.
 
 ### Planning requirements
 
@@ -94,7 +198,15 @@ The plans should provide sufficient direction to allow implementation in a clean
 - Prefer clean replacement implementations over incremental patching where appropriate.
 - Implement changes incrementally.
 - Keep the application in a working state between meaningful phases.
-- Ask questions when important architectural or design decisions are ambiguous.
+  - Exception: the first phase (Vue 3 and the new build system) cannot be split into working steps. It may be one large step, but the application must build, boot and connect at its end.
+  - `@vue/compat` may be used during that phase only, as a migration aid, and must be removed when it ends.
+- Commit at every step where the build and the relevant tests pass. Keep commits small and focused, with messages that say what changed and why, so that `git bisect` stays usable. Never commit a broken build, except inside the first phase.
+- Ask questions when important architectural or design decisions are ambiguous, without stopping the work:
+  - write the question in `plans/questions.md`, with the options and your recommendation;
+  - continue with the recommended option;
+  - record it in `revisit-decisions.md`.
+
+  Stop and wait only when every option would be expensive to reverse.
 
 Independently determine the appropriate tools, models and level of reasoning for each task. Use efficient approaches for routine investigation and escalate difficult unresolved problems when necessary.
 
@@ -132,6 +244,8 @@ This is an important part of the application and should not be treated as an ord
 Investigate its current responsibilities, structure, dependencies and impact throughout the application.
 
 Determine whether its existing design is appropriate or whether it should be substantially redesigned, divided into smaller modules or removed entirely.
+
+An earlier redesign exists on `vue3-20260301-state` (see section 0). Evaluate it first.
 
 Consider:
 
@@ -172,15 +286,33 @@ Investigate and address:
 
 Decide the model based on measured behaviour (reactivity-trigger counts, memory and render benchmarks with large buffers and nicklists), and document the decision and alternatives in `revisit-decisions.md`. Add unit tests that verify reactivity (updates trigger, and non-updates do not) for these models.
 
+### Known Vue 3 pitfalls
+
+The earlier Vue 3 port (`europnet-vue3`, see section 0) hit the following bugs in real use. The new design must avoid each of them, and each should have a regression test.
+
+Most of them share one cause. Vue 2's deep observers saw in-place changes to nested plain objects. Under Vue 3, with `shallowReactive` models, the same changes are invisible.
+
+- `Message` returned `reactive(this)`. Every read in the message list (sorting, filtering, markers, rendering) was then tracked, and nested objects were proxied as they were read.
+- A user's per-buffer `modes` array was mutated in place on a plain object. After `+o` or `+v`, the nicklist showed neither the new group nor the prefix.
+- `UserState.typingState` was mutated in place, so typing indicators never showed.
+- Importing a saved state replaced `shallowReactive` objects (`user_settings`, `network.connection`, `network.settings`, `buffer.settings`) with plain parsed objects. After a reload, changes no longer updated the UI or triggered persistence.
+- The nicklist re-sorted as a whole and jumped on every change. It needs incremental sorting, and a scroll position kept per buffer.
+- Message lists were unmounted and rebuilt on every buffer switch. Setting the message HTML again cost about 200 ms per switch in a production profile. Recently viewed buffers should stay alive.
+- Vue 2 transition class names (`-enter`, `-leave`) were left in place, so transitions silently did nothing.
+- The `ready` event fired before the application was mounted, because the loading screen delays the mount. Plugins that look for the application on `ready` (plugin-asl, for example) found nothing.
+- `StateBrowserBuffer` crashed on query buffers.
+
+The corresponding commits explain each cause.
+
 ## 4. Vue 3 & Application Framework
 
-The application has recently completed its Vue 3 migration, but substantial Vue 2-era patterns and technical debt remain.
+The application on this branch is still Vue 2.7 (see section 0). Migrating it to Vue 3 is part of this work. Earlier Vue 3 port branches exist and record the problems already met, but they still carry substantial Vue 2-era patterns and technical debt.
 
 Migration documentation:
 
 https://github.com/vuejs/v3-migration-guide
 
-Use this opportunity to properly redesign the Vue application rather than simply cleaning up individual migration issues.
+Use this opportunity to properly redesign the Vue application rather than simply porting it and then cleaning up individual migration issues.
 
 Requirements:
 
@@ -219,8 +351,17 @@ Plugin capabilities that must be preserved include:
 - Replacing or extending application modules and components.
 - Access to a public application API from plugins.
 - Runtime Vue template compilation, so single-file plugins can use string templates without a build step. Keep this working with whichever build system is chosen, for example by aliasing to the full Vue build with the compiler, or by lazy-loading it only when a plugin needs it.
+  - The runtime compiler uses `new Function`, so it requires `'unsafe-eval'` in a Content Security Policy.
+  - Load it only when a plugin actually uses a string template, so that deployments without such plugins can use a strict CSP.
+  - Document this trade-off in the hosting and plugin documentation.
 
 Module replacement behaviour must continue to work, even if the call names and signatures change.
+
+### Reference plugins
+
+"No plugin functionality lost" must be checkable. In the map stage, list the published Kiwi plugins: the `plugin-*` repositories of the `kiwiirc` GitHub organisation, plus any others the maintainer names in `questions.md`. Record which plugin API calls and internal modules each of them uses.
+
+Use that list to check the new API's coverage. Port at least three of these plugins to the new API as acceptance tests, including one that replaces a module and one that adds UI. `CoryChaplin/kiwiirc-plugin-asl` and `CoryChaplin/plugin-emojis` (section 0) already show what an ES module port of a real plugin needs.
 
 The redesigned application should continue to expose appropriate public modules so plugins can replace or extend application functionality.
 
@@ -250,6 +391,18 @@ Review these commits and the experimental branch carefully:
 - https://github.com/CoryChaplin/kiwiirc-v2/commit/16106114ad0c99ef4773ad27ddad402011da4ff0
 - https://github.com/CoryChaplin/kiwiirc-v2/commit/a38d2c3c2ee3870d133eb28cfc7e1e2d6f7117b2
 - https://github.com/CoryChaplin/kiwiirc-v2/commits/esm-plugins-proto/
+
+These commits are not in this branch's history. They are built on the Vue 3 port and its `build/` folder, not on the Vue 2 code here. Fetch the `CoryChaplin/kiwiirc-v2` repository and read them with git, as a reference design. Do not cherry-pick them.
+
+In short, the prototype has three parts:
+
+- A `kiwi:exports` registry of the public modules, generated at build time (`build/plugins/webpack/kiwi-exports.js`).
+- A Babel plugin (`build/plugins/babel`) that makes the named exports of `'kiwi public'` modules replaceable through `__kiwiReplace`.
+- `.mjs` plugins loaded with `import()`, sharing Kiwi's Vue runtime through an import map for `vue` and `kiwiirc` (`src/libs/EsmPlugins.js`).
+
+The Babel transform is independent of webpack, so it should carry over to Vite as a transform plugin. The import map has browser support consequences (see "Browser support" in section 14).
+
+`vue3-20250321-espluging` (section 0) is an earlier approach, which injected code into `__webpack_require__`. It is useful to see what was rejected and why.
 
 Investigate how these experiments achieve module replacement and whether the approach remains suitable for the redesigned application.
 
@@ -366,6 +519,18 @@ Consider realistic worst-case usage rather than optimising solely for small data
 
 Performance must influence architectural decisions from the beginning.
 
+### Measurable targets and benchmark harness
+
+"Responsive" and "memory-efficient" must be measurable. In the first phase, build a repeatable benchmark harness, for example Playwright with the mock IRC server from section 11 and a scripted load. Record baselines from the current Vue 2 application before changing it. Every later performance decision, including the state model in section 3, uses this harness.
+
+Proposed reference scenario and targets, to confirm in `questions.md`:
+
+- **Load:** 5 networks, 50 channels, 5,000 messages in each of 10 busy channels, a channel with a 2,000-user nicklist, and 20 incoming messages per second spread across channels.
+- **Buffer switch:** under 100 ms to the first rendered messages on a mid-range laptop. Report it also under 4x CPU slowdown.
+- **Scrolling:** no long tasks over 50 ms while scrolling through history.
+- **Memory:** a heap budget for the reference scenario, set from the baseline, which must not grow over a one-hour soak at the incoming rate above.
+- **Startup:** a budget for initial compressed JavaScript and CSS (for example 200 KB for the entry chunks), and for time to interactive on a throttled slow 4G profile.
+
 ### Startup performance on slow connections
 
 Startup on slow or high-latency connections must be treated as a first-class requirement.
@@ -373,6 +538,8 @@ Startup on slow or high-latency connections must be treated as a first-class req
 - Establish baselines early, using throttled network and CPU profiles (for example slow 3G and 4x CPU slowdown), and measure time to first paint, time to interactive and transferred bytes.
 - If Vite is adopted, use better bundle splitting. Keep the initial entry small, and lazy-load heavy or rarely used parts such as Lexical, the emoji picker, settings, the MediaViewer, the About page, Embedly, themes other than the active one, and locale data. Use dynamic imports, vendor chunk strategy and preloading, plus compression (gzip or brotli) and long-term cacheable hashed assets.
 - Add a loading splash screen, **regardless of which build system is chosen**. It must be inline (HTML and CSS in the initial document, with no extra requests), show immediately, be themeable and namespaced to avoid host page conflicts, be accessible (`role="status"`, reduced motion), show progress or an error with a retry if loading fails, and be removed cleanly on mount (including in embedded mode).
+  - An earlier implementation exists in `vue3-20260317-all` (commit "Create loading splash screen").
+  - The splash screen delays the mount, so any "ready" or "mounted" event for plugins must fire after the real mount (see "Known Vue 3 pitfalls" in section 3).
 - Avoid blocking requests on startup (config, theme, plugins). Load them in parallel, and make plugin loading non-blocking where possible.
 - Set bundle-size budgets and check them in CI.
 
@@ -383,6 +550,15 @@ Investigate virtualisation for both message lists and nicklists.
 The application should be capable of handling very large message buffers and channel nicklists without creating unnecessary DOM elements or component instances.
 
 Virtua appears promising, but evaluate the available approaches before committing to an implementation.
+
+Two have already been tried (section 0):
+
+- virtua, on `vue3-20260317-virtua`, which needed a fork (`ItsOnlyBinary/virtua#vue3-kiwiirc`);
+- TanStack Virtual, on `vue3-20260301-tanstack`.
+
+Record what the fork changes and whether upstream virtua now covers it.
+
+Virtualised lists cannot be tested in jsdom, because there is no layout: virtua renders no rows there. Test them in a real browser, with Playwright or Vitest browser mode.
 
 ### Embedded media preservation
 
@@ -401,6 +577,8 @@ Choose an approach based on measured performance, reliability and maintainabilit
 Introduce a new `IrcInput` component using Lexical as its underlying editor framework.
 
 The editor must be designed specifically around IRC formatting rather than adopting Lexical's conventional rich-text document structure.
+
+An earlier Lexical implementation exists on `vue3-20260317-lexical` (section 0). It includes code nodes, boundary tracking, clipboard handling, `Html2Irc.js` improvements and their unit tests. Start by evaluating it against the requirements below, rather than designing from nothing.
 
 ### Data model
 
@@ -490,7 +668,7 @@ This is an IRC client, so protocol correctness is essential.
 
 All existing and new IRC functionality must follow the relevant RFC and IRCv3 specifications.
 
-Documentation and relevant specification material can be found in `docs-temp`, particularly `docs-temp/ircv3-specifications/`.
+Documentation and relevant specification material can be found in `docs-temp`: the base IRC protocol in `docs-temp/irc-specifications/`, and IRCv3 in `docs-temp/ircv3-specifications/`.
 
 ### IRCv3 architecture
 
@@ -526,6 +704,8 @@ Use the specifications in `docs-temp/ircv3-specifications/` as the authoritative
 
 Do not assume every feature is appropriate for immediate implementation. Prioritise based on usefulness, maturity, specification status and implementation requirements.
 
+An earlier `labelled-response` experiment exists on `vue3-20250226-labelled-response` (section 0).
+
 ## 10. IRC Framework Improvements
 
 Create and maintain a separate record of suggested improvements to `irc-framework`.
@@ -552,6 +732,8 @@ Where possible, reference the relevant IRC or IRCv3 specification.
 
 Do not automatically make framework changes simply because an improvement has been identified.
 
+If a v3.0 item is blocked by a missing `irc-framework` feature or bug, do not work around it silently. Record it, add a question to `questions.md` with the options, and continue with other work. Possible options include waiting for an upstream release, a temporary `yarn patch`, or a client-side workaround behind a clearly marked module.
+
 The document should serve as a consolidated reference for future work on `irc-framework`.
 
 ## 11. Testing Infrastructure
@@ -560,7 +742,9 @@ Modernise the testing infrastructure.
 
 ### Unit and component testing
 
-Use Vitest to replace Jest and the existing testing infrastructure where appropriate.
+Use Vitest to replace Jest and the existing testing infrastructure where appropriate. A switch to Vitest was already done once, on `vue3-20260317-vitest` (section 0).
+
+Use jsdom (or happy-dom) only for logic and simple components. Anything that depends on layout must run in a real browser, with Vitest browser mode or Playwright. This includes virtualised lists, scroll position, `ResizeObserver`, the Lexical editor's selection and caret, and theme CSS.
 
 Establish a consistent approach to:
 
@@ -583,6 +767,8 @@ Algorithmically complex functionality, particularly IRC formatting and serialisa
 Introduce Playwright for end-to-end testing.
 
 Use a lightweight local mock IRC WebSocket server to provide deterministic and repeatable test environments.
+
+Also run a smaller protocol suite against a real IRCv3 server, for example [Ergo](https://github.com/ergochat/ergo) in a container in CI. Ergo supports most IRCv3 specifications, including many drafts, so it catches cases where the mock server and the client share the same misreading of a specification. Use it for capability negotiation, SASL, `chathistory`, `labeled-response`, `batch` and the draft features behind their opt-in flags.
 
 Cover critical user workflows, including:
 
@@ -618,6 +804,8 @@ Requirements:
 - Establish consistent sizing and usage conventions.
 
 Investigate automatic build-time icon discovery so that unused icons do not unnecessarily increase bundle size.
+
+This was already done once for Font Awesome 7. `build-temp/build/plugins/webpack/import-icons.js` scans templates for `<svg-icon>` usages and generates the icon library. It needs comment hints for icons that are chosen at runtime. Port or replace it for the chosen build system. Prefer a design that needs no hints, for example one where icons are imported explicitly.
 
 ## 13. UI, UX & Design Modernisation
 
@@ -691,6 +879,8 @@ Provide four unified message presentation styles:
 
 All four layouts should share consistent underlying message functionality rather than becoming four independent implementations.
 
+The current application has three layouts: Modern, Compact and Inline. Stream replaces Inline. Map users' saved layout setting to the new names (`inline` to `stream`), so that nobody silently falls back to the default layout after upgrading.
+
 ### CSS architecture
 
 The existing CSS is a major source of technical debt and should be considered for substantial redesign or complete replacement.
@@ -763,6 +953,8 @@ Theme files should be human-readable and straightforward for users and administr
 Themes, or the theme API, must be able to control whether Embedly renders in dark or light mode. Each theme declares its colour scheme (for example light or dark, with an optional explicit Embedly override), which is passed to Embedly embeds and sets CSS `color-scheme`. Embeds must update when the theme changes at runtime, and runtime custom themes and plugins must be able to set it.
 
 Preserve runtime custom theme loading.
+
+Existing third-party themes will not work with the new token system, because there is no backwards compatibility with old themes. Document this in the theme guide, with a table mapping the old CSS selectors and variables to the new tokens, so that theme authors can port their themes.
 
 ### Generated theme files
 
@@ -859,6 +1051,19 @@ The intended minimum support is:
 Do not retain IE11, Legacy Edge or old iOS compatibility workarounds.
 
 Pay particular attention to Safari compatibility, especially older supported Safari versions.
+
+This baseline conflicts with several features this prompt asks for or implies. Resolve each one explicitly, and record the decision in `revisit-decisions.md`:
+
+| Feature | Needed for | Minimum versions | With the baseline above |
+|---|---|---|---|
+| Import maps | ES module plugins sharing Kiwi's Vue (section 5) | Chrome 89, Firefox 108, Safari 16.4 | Needs `es-module-shims`, or a plugin loading design without import maps |
+| Container size queries | Layouts based on container size (this section) | Chrome 105, Firefox 110, Safari 16 | Needs a `ResizeObserver` fallback, or viewport-only layouts on older browsers |
+| `<dialog>`, `inert` | Accessible modals and focus trapping (section 13) | Safari 15.4 and 15.5, Firefox 98 and 112 | Needs polyfills or a custom focus trap |
+| ES2022 syntax | Section 19 | Safari 15 and later for parts of it | Must be transpiled by the build targets |
+
+Also check the minimum versions of Lexical, virtua and the other runtime dependencies.
+
+If the cost of supporting the baseline is high, propose a higher one in `questions.md` instead. For example, Chrome and Edge 111, Firefox 112, and Safari and iOS Safari 16.4 (all from spring 2023) cover every feature in the table without polyfills.
 
 Ensure responsive and embedded layouts behave correctly on the supported browser range.
 
@@ -964,6 +1169,17 @@ Requirements:
 - Handle IRC case-insensitive naming appropriately.
 - Apply stored settings correctly when network information becomes available.
 - Keep persistence separate from transient runtime state.
+- Version the stored format, so that later changes can migrate it.
+
+### Existing users' stored data
+
+Backwards compatibility of the configuration format is not required. Users' data in `localStorage` is different. Users who upgrade must not silently lose their saved networks, passwords and settings.
+
+- Provide a one-time import of the current stored state into the new format, run on first start, and keep the old data until the import has succeeded.
+- If some data cannot be imported, tell the user what was lost, rather than failing silently.
+- If the maintainer decides against an import, record that decision in `questions.md` and state it in the release notes.
+
+Saved passwords (server, SASL, NickServ, bouncer) are stored in plain text in `localStorage` today. Decide, and document, what is stored, whether the user can opt out of storing it, and how this interacts with embedded deployments.
 
 ## 18. User-Requested Functionality & Existing Pain Points
 
@@ -1074,6 +1290,14 @@ Use British English consistently for:
 - User-facing text where appropriate.
 
 Examples include `initialise`, `colour`, `behaviour`, `optimise` and `organisation`.
+
+User-facing strings come from `src/res/locales/app.dev.po`, the Crowdin source catalogue (see section 25). Crowdin uses its English text as the source. Editing existing source text, even only to change the spelling, flags or invalidates that string's translations in every language.
+
+- Write new strings in British English.
+- Do not reword existing strings only for spelling.
+- Change an existing string only when its meaning or wording needs to change anyway.
+
+`app.en-US.po` already exists, so US spellings can be provided there.
 
 Preserve external API names, protocol terminology and third-party identifiers where changing them would cause compatibility problems.
 
@@ -1228,15 +1452,47 @@ Distinguish confirmed bugs and requirements from speculative improvements.
 
 Do not automatically make changes to `irc-framework` simply because an improvement has been identified. Record recommendations and consider implementation separately.
 
+### questions.md
+
+Questions for the maintainer, which do not block the work (see "Implementation principles" in section 2). Each entry records:
+
+- the question;
+- the options;
+- your recommendation;
+- the option currently applied;
+- the maintainer's answer, once given.
+
+When an answer differs from the option applied, schedule the change in the relevant plan.
+
+### Other planning files
+
+- `codebase-map.md` and `requirements/<area>.md`, written in the map stage (section 2).
+- `outline.md`, written in the outline stage (section 2).
+
+### Plan file template
+
+Every plan file starts with the same header, so that a clean context can tell its state at a glance:
+
+```markdown
+status: not-started | in-progress | done | blocked
+release: v3.0 | v3.x
+depends-on: <plan files>
+last-updated: <date and commit SHA>
+next-step: <one line>
+```
+
+The body then covers the items listed under "Planning requirements" in section 2.
+
 ### Requirements for every planning and implementation run
 
 At the beginning of each run:
 
 1. Read `plan-memory.md`.
 2. Read `revisit-decisions.md`.
-3. Read `irc-framework-improvements.md` when relevant.
-4. Read the specific plan being worked on.
-5. Inspect the current code rather than assuming previous notes are still accurate.
+3. Read `questions.md`, and apply any new answers.
+4. Read `irc-framework-improvements.md` when relevant.
+5. Read the specific plan being worked on.
+6. Inspect the current code rather than assuming previous notes are still accurate.
 
 At the end of each run:
 
@@ -1257,10 +1513,12 @@ Use the project's linting, unit testing, build and end-to-end testing infrastruc
 The intended verification gate includes:
 
 - `yarn lint`
-- `yarn test:unit`
+- `yarn test:unit` (keep this script name when moving from `vue-cli-service test:unit` to Vitest)
 - `yarn build`
 - Relevant Playwright end-to-end tests, including automated accessibility (axe) checks.
+- The protocol suite against a real IRCv3 server (section 11), when protocol code changed.
 - Generated theme up-to-date check and bundle-size budget check.
+- The benchmark harness (section 7), when the plan touches state, rendering or the message list, compared with the previous results.
 
 Run targeted tests during development where appropriate, particularly for complex algorithms.
 
@@ -1329,6 +1587,14 @@ The modernisation should ultimately deliver:
 36. Complete hosting, configuration and plugin (single-file and bundled) documentation.
 37. Optionally, use as an importable module in other Vue 3 projects.
 38. Further improvements identified during the work, recorded in the plans.
+39. Vue 3 throughout, with no `@vue/compat`, and a regression test for each of the "Known Vue 3 pitfalls" in section 3.
+40. Reference plugins ported to the new plugin API and passing their tests (section 5).
+41. Existing users' saved networks and settings imported on upgrade, or the decision not to import them documented (section 17).
+42. The security requirements in section 24 met and documented.
+43. The internationalisation requirements in section 25 met, with no hard-coded user-facing strings.
+44. Measured performance targets met against the baselines (section 7).
+45. `build-temp/` and `docs-temp/` removed.
+46. Every requirement classified v3.0 met. v3.x items are recorded in the plans, with their design hooks in place.
 
 ## 23. Working Principles
 
@@ -1349,5 +1615,35 @@ Throughout the project:
 The plans should describe the intended outcomes and requirements without unnecessarily prescribing implementation details. Investigate alternatives and select appropriate solutions based on the actual application and its constraints.
 
 Leave minor visual refinements, implementation-level decomposition and other low-impact decisions to the implementation process, provided they remain consistent with the overall design direction and quality requirements.
+
+## 24. Security
+
+KiwiIRC renders text written by strangers and is often embedded in other sites, so security is a design requirement, not a final review step.
+
+- **Message rendering:** everything that comes from IRC must be escaped before it reaches `v-html` or `innerHTML`. That includes messages, nicks, topics, CTCP replies, real names and `away` messages. Add tests with hostile payloads (HTML, `javascript:` and `data:` URLs, formatting codes around markup, very long input). Consider making rendering work under Trusted Types.
+- **Links:** only turn `http`, `https`, `irc` and `ircs` URLs into links, and other schemes only if they are explicitly allowed. External links open with `rel="noopener noreferrer"`.
+- **Embedded content and media:**
+  - Embedly and other iframes use `sandbox` and an appropriate `referrerpolicy`.
+  - Loading third-party content reveals the user's IP address to that party. Make automatic previews a user setting, with a sensible deployment default.
+- **Embedded mode:**
+  - Check `event.origin` on every `postMessage` received.
+  - Never send with a `*` target origin.
+  - Do not expose more of the application to the host page than the documented API.
+- **Content Security Policy:**
+  - Document a recommended CSP, and make the default build work under it.
+  - The inline splash screen must work with a hash or nonce rather than `'unsafe-inline'`.
+  - `'unsafe-eval'` is needed only when string-template plugins are used (section 5).
+- **Plugins:** plugins run with full access to the page. Document this trust model, and make sure plugins are only loaded from the deployment's configuration, never from user input or URL parameters.
+- **Stored secrets:** see section 17.
+- **Dependencies:** run a dependency audit in CI (see `.github` in section 19).
+
+## 25. Internationalisation
+
+- Every user-facing string goes through i18n. Add no hard-coded strings in templates or scripts. Add a check (a test or lint rule) that every key used exists in `app.dev.po`, and report keys that are no longer used.
+- Add new keys only to `app.dev.po`. Never edit the translated `app.*.po` files by hand: Crowdin manages them. Keep the existing key style. See section 19 for the wording of English source strings.
+- Use i18next plurals and interpolation, never string concatenation, so that word order and plural forms work in every language.
+- Format dates, times, numbers and relative times with `Intl`, following the active locale.
+- Load only the active locale (section 7). Set `dir` from the locale (section 14).
+- Keep a way for plugins to add their own translations, in the new plugin API.
 
 **The objective is not simply to modernise the existing application. Treat this as an opportunity to substantially recreate KiwiIRC, remove historical technical debt and establish a clean, performant and extensible foundation for its future.**
