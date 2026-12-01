@@ -119,7 +119,10 @@
             @close="props.ml.toggleMessageInfo()"
         />
 
-        <div v-if="props.message.embed.payload && props.ml.shouldAutoEmbed">
+        <component
+            :is="injections.components.LazyEmbed"
+            v-if="props.message.embed.payload && props.ml.shouldAutoEmbed"
+        >
             <component
                 :is="injections.components.MediaViewer"
                 :url="props.message.embed.payload"
@@ -127,13 +130,14 @@
                 @close="props.message.embed.payload = ''"
                 @pin="props.ml.openEmbedInPreview(props.message)"
             />
-        </div>
+        </component>
     </div>
 </template>
 
 <script>
 
 import MediaViewer from './MediaViewer';
+import LazyEmbed from './utils/LazyEmbed';
 import MessageInfo from './MessageInfo';
 
 const methods = {
@@ -166,6 +170,7 @@ export default {
             default: {
                 MessageInfo,
                 MediaViewer,
+                LazyEmbed,
             },
         },
     },

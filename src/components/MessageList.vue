@@ -9,6 +9,7 @@
             'kiwi-messagelist--showtyping': buffer.setting('share_typing'),
         }"
         @click.self="onListClick"
+        @scroll.passive="onListScroll"
     >
         <div v-resizeobserver="onListResize">
             <div
@@ -539,13 +540,10 @@ export default {
                 this.toggleMessageInfo(message);
             }
         },
-        checkScrollingState() {
+        updateAutoScrollFromPosition() {
             let el = this.$el;
             let scrolledUpByPx = el.scrollHeight - (el.offsetHeight + el.scrollTop);
 
-            // We need to know at this point (before the DOM has updated with new messages) if we
-            // are at the bottom of the messagelist or not, otherwise once the DOM has updated then
-            // it is too late to determine if we should auto scroll down
             if (scrolledUpByPx > BOTTOM_SCROLL_MARGIN) {
                 this.auto_scroll = false;
                 this.buffer.isMessageTrimming = false;
@@ -553,6 +551,20 @@ export default {
                 this.auto_scroll = true;
                 this.buffer.isMessageTrimming = true;
             }
+        },
+        onListScroll() {
+            // Follow the user's scrolling, not only new messages: otherwise auto_scroll stays
+            // true after scrolling up and every link preview that loads (and resizes the list)
+            // snaps it back to the bottom. Content growing while we are at the bottom fires no
+            // scroll event, and our own scrollToBottom() lands at the bottom, so neither
+            // turns auto scrolling off.
+            this.updateAutoScrollFromPosition();
+        },
+        checkScrollingState() {
+            // We need to know at this point (before the DOM has updated with new messages) if we
+            // are at the bottom of the messagelist or not, otherwise once the DOM has updated then
+            // it is too late to determine if we should auto scroll down
+            this.updateAutoScrollFromPosition();
 
             if (this.force_smooth_scroll !== null) {
                 this.smooth_scroll = this.force_smooth_scroll;

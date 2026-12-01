@@ -146,7 +146,10 @@
                 @close="props.ml.toggleMessageInfo()"
             />
 
-            <div v-if="props.message.embed.payload && props.ml.shouldAutoEmbed">
+            <component
+                :is="injections.components.LazyEmbed"
+                v-if="props.message.embed.payload && props.ml.shouldAutoEmbed"
+            >
                 <component
                     :is="injections.components.MediaViewer"
                     :url="props.message.embed.payload"
@@ -154,7 +157,7 @@
                     @close="props.message.embed.payload = ''"
                     @pin="props.ml.openEmbedInPreview(props.message)"
                 />
-            </div>
+            </component>
         </div>
     </div>
 </template>
@@ -171,6 +174,7 @@ import MessageInfo from './MessageInfo';
 import AwayStatusIndicator from './AwayStatusIndicator';
 import UserAvatar from './UserAvatar';
 import MediaViewer from './MediaViewer';
+import LazyEmbed from './utils/LazyEmbed';
 
 const methods = {
     props: {},
@@ -278,6 +282,7 @@ export default {
                 MessageInfo,
                 AwayStatusIndicator,
                 MediaViewer,
+                LazyEmbed,
             },
         },
     },
