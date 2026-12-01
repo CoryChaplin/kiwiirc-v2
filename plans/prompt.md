@@ -34,6 +34,7 @@ In `ItsOnlyBinary/kiwiirc` (normally the `origin` remote):
 
 | Branch | Contents |
 |---|---|
+| `vue3-20261119` | The previous agent-driven attempt from Vue 2.7 `master`: a complete Vue 3 migration, then 11 of 24 modernisation plans. See "The previous attempt" below |
 | `vue3-20260317-all` | Combined Vue 3 port: new build system, Vue 3 compliant code, Font Awesome 7, loading splash screen, new StateBrowser, virtua message list, Lexical input |
 | `vue3-20260317-lexical` | Lexical IRC input: code nodes, boundary tracking, clipboard, and `Html2Irc.js` improvements |
 | `vue3-20260317-virtua` | virtua message list |
@@ -55,6 +56,54 @@ Plugins already ported to Vue 3 ES module plugins (branch `vue3-esm`):
 
 - `CoryChaplin/kiwiirc-plugin-asl`
 - `CoryChaplin/plugin-emojis`
+
+### The previous attempt: `vue3-20261119`
+
+Between 21 November and 1 December 2026, agents ran an earlier version of this work on `ItsOnlyBinary/kiwiirc` `vue3-20261119` (at commit `2f0faeba`).
+
+- `plans/` migrated `master` from Vue 2.7 to Vue 3.5 in six phases, without `@vue/compat`.
+- `plans2/` then ran 11 of 24 modernisation plans.
+- At `2f0faeba`, the branch installs, builds, and passes 314 unit tests. Its lint fails on a fresh clone (see section 11).
+
+A full review is in `plans/review-vue3-20261119.md` on `CoryChaplin/kiwiirc-v2` branch `v3-prompt-review`. Read it in the map stage.
+
+**This is the most complete prior work for this prompt.** Do not redo what it did well: port it, adapting it to the requirements here. Each item below is referenced again in the section it belongs to.
+
+**Reuse, after review:**
+
+- The Vue 2 to 3 migration sequence in `plans/vue3-migration.md` and its six phase plans (section 2).
+- The plan format of `plans2/`. Each plan is 70 to 130 lines, and gives the files touched, the interfaces produced, a "Review Focus" list and one verification gate (section 20).
+- The test stack (section 11):
+  - Vitest configuration;
+  - Playwright configuration;
+  - the mock IRC WebSocket server `tests/e2e/mock-irc-server.js`.
+- `plans2/baseline-metrics.md`: Vue 2 bundle sizes, measured before any change (section 7).
+- Dependency removals: `src/helpers/utils.js` replaces lodash, `src/libs/FaviconBadge.js` replaces Tinycon, and `fetch()` replaces xhr (section 6).
+- The icon system: `<KiwiIcon>`, the build-time icon generator, and the plugin icon registry `kiwi.icons` (section 12).
+- Persistence (sections 17 and 18):
+  - separate storage scopes, with a one-way migration of the old `kiwi-state` record;
+  - the persistent `IgnoreManager`;
+  - the `partingBuffers` guard against buffers reopening during a PART.
+- The IRCv3 middleware registry in `src/libs/ircv3/`, and the full IRC formatting support in `src/helpers/IrcColours.js` (section 9).
+- `plans2/irc-framework-improvements.md` (section 10).
+- From the CSS work (section 13):
+  - the Safari 14.1 techniques;
+  - the deterministic theme builder `scripts/build-themes.js`;
+  - the 12 theme sources.
+- The container-size layout (`src/composables/useLayout.js`) and the embedded mode in `src/embed.js` (section 14).
+
+**Do not repeat:**
+
+- The planned embed pool, which moves live embeds with `<Teleport>`. Moving an iframe reloads it, and moving a video pauses it (section 7).
+- Draft IRCv3 capabilities requested unconditionally (section 9).
+- Marking new internal modules `'kiwi public'` by default. Public modules grew from 91 to 117 (section 5).
+- Compiling all of `src/` to CommonJS, which leaves nothing to tree-shake or lazy-load (section 5).
+- Performance "benchmarks" run in jsdom (section 7).
+- One commit per plan, of up to 7,400 changed lines (section 2).
+- A project memory that grew to 226 lines and cites commits that no longer exist (section 20).
+- A design overview that contradicts its own constraints (section 20).
+- A "legacy override" block that switches lint rules off (section 19).
+- Gaps against this prompt: no code blocks, RTL, screen reader support, security work or loading screen. Plan 12 also redesigned the Lexical input without reading `vue3-20260317-lexical`.
 
 ## 1. Overall Objective
 
@@ -111,8 +160,12 @@ The codebase has a large number of files, so investigation and planning must not
 
 1. **Map.** The coordinator alone writes `plans/codebase-map.md`: directory map, key modules, entry points, conventions, and a summary of the prior work in section 0. It also splits this prompt into `plans/requirements/<area>.md` files, so that later agents read only the requirements for their area. Every later agent reads the map instead of scanning the tree again.
 2. **Outline.** Write `plans/outline.md`: a fixed list of plans (aim for 10 to 15), their phases, dependencies, owners, and the v3.0 or v3.x classification (see "Scope and priorities" below). Do not create more plans later without recording why in `plan-memory.md`.
+
+   For each plan, say which parts of `vue3-20261119` (section 0) it ports, adapts or replaces, and why.
 3. **Investigation and plans.** Run in batches, one agent per plan.
-4. **Cross-plan review.** One agent checks the plans for conflicts, gaps and dependency problems between phases. It also checks the plans' factual claims against the code, because agents sometimes describe code that does not exist.
+4. **Cross-plan review.** One agent checks the plans for conflicts, gaps and dependency problems between phases. It also checks:
+   - the plans' factual claims against the code, because agents sometimes describe code that does not exist;
+   - that no design document contradicts the global constraints. In `vue3-20261119`, the design overview specified `@container` and `@layer`, which its own constraints forbade.
 
 **Agent rules.**
 
@@ -198,9 +251,10 @@ The plans should provide sufficient direction to allow implementation in a clean
 - Prefer clean replacement implementations over incremental patching where appropriate.
 - Implement changes incrementally.
 - Keep the application in a working state between meaningful phases.
-  - Exception: the first phase (Vue 3 and the new build system) cannot be split into working steps. It may be one large step, but the application must build, boot and connect at its end.
-  - `@vue/compat` may be used during that phase only, as a migration aid, and must be removed when it ends.
+  - Exception: the first phase (Vue 3 and the new build system) cannot be split into steps where the application runs. The application must build, boot and connect at its end.
+  - `vue3-20261119` did this phase without `@vue/compat`, in six phases, each ending with a test gate: toolchain, core state, plugin API, entry point, components, verification (`plans/vue3-migration.md`). Start from that sequence and its gates rather than designing a new one. `@vue/compat` is therefore not needed.
 - Commit at every step where the build and the relevant tests pass. Keep commits small and focused, with messages that say what changed and why, so that `git bisect` stays usable. Never commit a broken build, except inside the first phase.
+- A plan ends in several commits, not one. Aim for at most about 800 changed lines per commit, excluding generated files and lockfiles. `vue3-20261119` committed each plan as a single commit of up to 7,400 changed lines, which nobody could review.
 - Ask questions when important architectural or design decisions are ambiguous, without stopping the work:
   - write the question in `plans/questions.md`, with the options and your recommendation;
   - continue with the recommended option;
@@ -286,6 +340,15 @@ Investigate and address:
 
 Decide the model based on measured behaviour (reactivity-trigger counts, memory and render benchmarks with large buffers and nicklists), and document the decision and alternatives in `revisit-decisions.md`. Add unit tests that verify reactivity (updates trigger, and non-updates do not) for these models.
 
+The two earlier Vue 3 lineages made opposite choices, which gives a ready-made comparison:
+
+- `europnet-vue3` uses `shallowReactive` classes. This is cheaper, but it needs discipline: see "Known Vue 3 pitfalls" below.
+- `vue3-20261119` uses deeply reactive classes: `reactive(this)` for users, buffers and networks, with `markRaw` messages. This avoids those pitfalls, but its cost with large nicklists was never measured.
+
+Measure both with the harness from section 7 before choosing, or explain why a third model is better.
+
+Whatever the model, look users up with the network's `CASEMAPPING`. Both lineages still use `toUpperCase()` or `toLowerCase()`, which treats `[]\` and `{}|` as different characters under `rfc1459`.
+
 ### Known Vue 3 pitfalls
 
 The earlier Vue 3 port (`europnet-vue3`, see section 0) hit the following bugs in real use. The new design must avoid each of them, and each should have a regression test.
@@ -303,6 +366,13 @@ Most of them share one cause. Vue 2's deep observers saw in-place changes to nes
 - `StateBrowserBuffer` crashed on query buffers.
 
 The corresponding commits explain each cause.
+
+`vue3-20261119` found and fixed two more bugs inherited from `master`:
+
+- `state.removeBuffer()` used `network.d` instead of `network.id`, so query users were never cleaned up.
+- Messages arriving while a PART is in progress reopened the buffer. It added a `partingBuffers` guard (see section 18).
+
+Keep both fixes.
 
 ## 4. Vue 3 & Application Framework
 
@@ -365,6 +435,12 @@ Use that list to check the new API's coverage. Port at least three of these plug
 
 The redesigned application should continue to expose appropriate public modules so plugins can replace or extend application functionality.
 
+New modules are **internal by default**. Make a module public only when a reference plugin or a documented extension point needs it, and record why. Every public module is one that plugins may come to depend on, and that can no longer be refactored freely.
+
+`vue3-20261119` made every new module public (composables, IRCv3 middlewares, `IgnoreManager`…), growing the public surface from 91 to 117 modules. It also kept `VueCompat.js`, the global mixins and `state.$set` for compatibility.
+
+Replacing a component by overwriting the properties of its exported object (`replaceModule` in both earlier lineages) depends on timing in Vue 3. Vue caches component options per application (`propsCache`, `emitsCache`, `optionsCache`). Prefer replacement that is resolved at render time, through a component registry.
+
 There is no requirement to retain retired internal module paths or provide compatibility aliases for components that have been deliberately redesigned or removed.
 
 ### Plugin API redesign
@@ -422,6 +498,14 @@ If Vite and ESM can reproduce the existing behaviour reliably and cleanly, I wou
 If significant limitations exist, document them and investigate alternatives.
 
 Do not retain Webpack or CommonJS merely because the existing application uses them.
+
+`vue3-20261119` kept webpack and compiled all of `src/` to CommonJS, so that the existing exports loader kept working. The result shows the cost:
+
+- nothing in the application can be tree-shaken;
+- there are no lazy chunks;
+- `app.js` grew from 518 KiB to 625 KiB raw as features were added.
+
+Whatever plugin mechanism is chosen must not require compiling the whole application to CommonJS.
 
 Do not commit to a replacement until the critical plugin functionality has been demonstrated.
 
@@ -490,6 +574,16 @@ Particular attention should be given to reducing unnecessary legacy dependencies
 
 Prefer native browser functionality and focused dependencies where appropriate.
 
+`vue3-20261119` already did much of this. Port its replacements rather than writing new ones:
+
+- `src/helpers/utils.js` replaces lodash: `debounce`, `throttle`, `escapeHtml`, `getByPath` and `setByPath` with a prototype-pollution guard, `cloneDeep`;
+- `src/libs/FaviconBadge.js` replaces Tinycon;
+- `fetch()` replaces xhr in `ConfigLoader.js`.
+
+`escapeHtml` must keep `lodash.escape` semantics, because the message renderer relies on it.
+
+`irc-framework` 4.14 still brings in lodash, core-js, `buffer` and `stream-browserify`. Record that in `irc-framework-improvements.md` rather than working around it.
+
 ## 7. Performance & Scalability
 
 Performance is a critical architectural requirement throughout the entire project.
@@ -522,6 +616,10 @@ Performance must influence architectural decisions from the beginning.
 ### Measurable targets and benchmark harness
 
 "Responsive" and "memory-efficient" must be measurable. In the first phase, build a repeatable benchmark harness, for example Playwright with the mock IRC server from section 11 and a scripted load. Record baselines from the current Vue 2 application before changing it. Every later performance decision, including the state model in section 3, uses this harness.
+
+`plans2/baseline-metrics.md` on `vue3-20261119` already records the Vue 2 bundle sizes (434.7 KiB of JavaScript and 21.3 KiB of CSS with `gzip -9`, plus 495.6 KiB of Font Awesome 4 assets). Check those figures against a fresh build and reuse them.
+
+Its `PerformanceBenchmarks.spec.js` is not a baseline. It runs in jsdom, where its 1,000-message case (with 200 trim-and-append cycles) takes 30 seconds, so it measures jsdom, not the application. Runtime performance must be measured in a real browser.
 
 Proposed reference scenario and targets, to confirm in `questions.md`:
 
@@ -572,6 +670,18 @@ Consider dynamic message heights, scrolling behaviour, message updates and memor
 
 Choose an approach based on measured performance, reliability and maintainability.
 
+**Embeds must never be moved in the DOM.** Under the HTML standard, removing an `<iframe>` from the document destroys its browsing context, so it reloads when inserted again. Removing a `<video>` or `<audio>` element pauses it.
+
+`vue3-20261119` plan 15 planned to move live embeds between the message row and a parking container with `<Teleport>`. That would reload or pause them on every scroll; avoiding `display: none` does not help. Its planned jsdom test, "the `mounted` hook runs once", would have passed anyway.
+
+Workable approaches:
+
+- Keep the rows that hold an active embed mounted, with virtua's `keepMounted` option.
+- Render embeds in an overlay layer that is never reparented, positioned over a placeholder in the row, and kept in place on scroll and resize.
+- `Element.moveBefore()` keeps iframe state, but only recent Chromium supports it.
+
+Test preservation in a real browser, by checking that the embedded page did not reload (for example, a counter inside a test iframe), not by counting Vue hooks.
+
 ## 8. IRC Input & Rich Text
 
 Introduce a new `IrcInput` component using Lexical as its underlying editor framework.
@@ -579,6 +689,16 @@ Introduce a new `IrcInput` component using Lexical as its underlying editor fram
 The editor must be designed specifically around IRC formatting rather than adopting Lexical's conventional rich-text document structure.
 
 An earlier Lexical implementation exists on `vue3-20260317-lexical` (section 0). It includes code nodes, boundary tracking, clipboard handling, `Html2Irc.js` improvements and their unit tests. Start by evaluating it against the requirements below, rather than designing from nothing.
+
+`vue3-20261119` plan 12 (not run) designed a different Lexical engine. It has a flat two-level tree of line, text and emoji nodes, and a serialiser that picks the shortest IRC output. Its "Review Focus" lists useful serialiser edge cases:
+
+- digits and commas after a colour code;
+- choosing between `\x0F` and individual toggles;
+- background without foreground.
+
+But it has no code blocks, and it ignores `vue3-20260317-lexical`. Combine the two rather than choosing one blindly.
+
+`src/helpers/IrcColours.js` on `vue3-20261119` already has the 0–99 colour table, with the exact values the IRC formatting specification gives for 16–98. Reuse it.
 
 ### Data model
 
@@ -698,6 +818,10 @@ Clearly distinguish between finalised specifications, draft specifications and e
 
 Do not silently enable draft functionality or assume that draft behaviour is universally supported.
 
+`vue3-20261119` broke this rule. Its read-marker and redaction middlewares call `requestCap()` unconditionally, and reactions are used whenever the server allows the tag. Gate every draft in the middleware registry itself, so that no single middleware can forget.
+
+Some drafts are already used by the current application, notably `draft/chathistory`. Switching them off by default would remove existing behaviour. List them, and ask in `questions.md` whether they keep their current default.
+
 ### IRCv3 functionality
 
 Use the specifications in `docs-temp/ircv3-specifications/` as the authoritative and current list of IRCv3 capabilities, message tags, extensions and other features to review. Do not rely on a hard-coded list in this prompt, as it may become outdated. Cover every specification found there, and note its status (finalised, draft or experimental) in the plans.
@@ -705,6 +829,17 @@ Use the specifications in `docs-temp/ircv3-specifications/` as the authoritative
 Do not assume every feature is appropriate for immediate implementation. Prioritise based on usefulness, maturity, specification status and implementation requirements.
 
 An earlier `labelled-response` experiment exists on `vue3-20250226-labelled-response` (section 0).
+
+`vue3-20261119` has a modular IRCv3 middleware registry (`src/libs/ircv3/`), built on unmodified `irc-framework` 4.14. Review and port it, adding the opt-in gating above. It covers:
+
+- `echo-message`, with optimistic sending reconciled by `msgid` and `label`;
+- `labeled-response`;
+- `standard-replies`;
+- post-connect SASL;
+- `bot-mode`, `utf8-only` with UTF-8-safe line splitting, and `draft/ICON`;
+- read markers, replies, reactions, redaction, and netsplit/netjoin collapsing.
+
+Known detail: `irc-framework` upper-cases ISUPPORT token names, so `draft/ICON` is stored as `DRAFT/ICON`.
 
 ## 10. IRC Framework Improvements
 
@@ -736,13 +871,26 @@ If a v3.0 item is blocked by a missing `irc-framework` feature or bug, do not wo
 
 The document should serve as a consolidated reference for future work on `irc-framework`.
 
+Start from `plans2/irc-framework-improvements.md` on `vue3-20261119`, after checking each item against the current `irc-framework` release. It already records:
+
+- nested `BATCH` handling dropping inner messages;
+- `client.action()` and `client.ctcpRequest()` dropping message tags;
+- CAP 3.2 modifier handling;
+- features Kiwi had to implement itself (`standard-replies`, `labeled-response`, read markers, redaction);
+- the browser bundle cost of lodash, core-js and the Node polyfills.
+
 ## 11. Testing Infrastructure
 
 Modernise the testing infrastructure.
 
 ### Unit and component testing
 
-Use Vitest to replace Jest and the existing testing infrastructure where appropriate. A switch to Vitest was already done once, on `vue3-20260317-vitest` (section 0).
+Use Vitest to replace Jest and the existing testing infrastructure where appropriate. A switch to Vitest was already done twice: on `vue3-20260317-vitest`, and on `vue3-20261119`, whose `vitest.config.js` handles the `vue` alias with the template compiler, `.html` imports, the virtual locale modules and the build-time constants (section 0).
+
+Things learnt while porting Jest tests to Vitest on `vue3-20261119`:
+
+- Vitest does not support Jest's `(done)` callbacks: use `async` tests.
+- `vi.mock()` factories for default exports must return `{ default: ... }`.
 
 Use jsdom (or happy-dom) only for logic and simple components. Anything that depends on layout must run in a real browser, with Vitest browser mode or Playwright. This includes virtualised lists, scroll position, `ResizeObserver`, the Lexical editor's selection and caret, and theme CSS.
 
@@ -767,6 +915,13 @@ Algorithmically complex functionality, particularly IRC formatting and serialisa
 Introduce Playwright for end-to-end testing.
 
 Use a lightweight local mock IRC WebSocket server to provide deterministic and repeatable test environments.
+
+`vue3-20261119` has one: `tests/e2e/mock-irc-server.js`. It speaks RFC 1459 and IRCv3 capability negotiation and tags over `ws`, with configurable caps and ISUPPORT, and helpers to send messages and wait for commands. It also has a static server for `dist/` and a Playwright configuration. Start from them.
+
+Lessons from those tests:
+
+- Keep end-to-end tests fully offline: block external requests and intercept `static/config.json` in each test.
+- Chromium blocks WebSocket connections from pages created with `page.route().fulfill()` (`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`). Serve synthetic host pages, such as an embedding host page, from a real HTTP server on `127.0.0.1`.
 
 Also run a smaller protocol suite against a real IRCv3 server, for example [Ergo](https://github.com/ergochat/ergo) in a container in CI. Ergo supports most IRCv3 specifications, including many drafts, so it catches cases where the mock server and the client share the same misreading of a specification. Use it for capability negotiation, SASL, `chathistory`, `labeled-response`, `batch` and the draft features behind their opt-in flags.
 
@@ -805,7 +960,16 @@ Requirements:
 
 Investigate automatic build-time icon discovery so that unused icons do not unnecessarily increase bundle size.
 
-This was already done once for Font Awesome 7. `build-temp/build/plugins/webpack/import-icons.js` scans templates for `<svg-icon>` usages and generates the icon library. It needs comment hints for icons that are chosen at runtime. Port or replace it for the chosen build system. Prefer a design that needs no hints, for example one where icons are imported explicitly.
+This was already done twice for Font Awesome 7:
+
+- `build-temp/build/plugins/webpack/import-icons.js` scans templates for `<svg-icon>` usages and generates the icon library, on top of `@fortawesome/fontawesome-svg-core`.
+- `vue3-20261119` did it without `fontawesome-svg-core`:
+  - a `<KiwiIcon>` component renders the SVG path directly;
+  - `build/icons/generate-icons.js` writes per-icon deep imports (47 icons, 9.4 KiB gzip);
+  - `kiwi.icons` is a plugin icon registry, where identical duplicate registrations do nothing and conflicting ones warn and keep the first;
+  - the generated file is gitignored, which breaks `yarn lint` on a fresh clone (section 21).
+
+Both need comment hints for icons chosen at runtime. Port the better of the two for the chosen build system, together with the plugin registry. Prefer a design that needs no hints, for example one where icons are imported explicitly.
 
 ## 13. UI, UX & Design Modernisation
 
@@ -879,7 +1043,7 @@ Provide four unified message presentation styles:
 
 All four layouts should share consistent underlying message functionality rather than becoming four independent implementations.
 
-The current application has three layouts: Modern, Compact and Inline. Stream replaces Inline. Map users' saved layout setting to the new names (`inline` to `stream`), so that nobody silently falls back to the default layout after upgrading.
+The current application has three layouts: Modern, Compact and Inline. Stream replaces Inline. Map users' saved layout setting to the new names (`inline` to `stream`), so that nobody silently falls back to the default layout after upgrading. (`vue3-20261119` plan 16 mapped `inline` to `compact`. Stream is the closer match.)
 
 ### CSS architecture
 
@@ -892,6 +1056,19 @@ Do not treat the existing CSS as something that must be preserved.
 Establish a clean, predictable and maintainable styling architecture.
 
 Use modern SCSS and appropriate PostCSS tooling.
+
+`vue3-20261119` (plans 09 to 11) has already moved from Less to Dart Sass, with a token schema and SCSS utilities in `src/styles/`. Every component style is unscoped SCSS, and element resets are scoped with `:where(.kiwi-wrap)`.
+
+It found techniques that work down to Safari 14.1. Reuse them while that browser baseline stands:
+
+- container size classes (`.kiwi-wrap--size-xs/sm/md/lg`, at 380, 560 and 900 px) set by a `ResizeObserver` in `src/composables/useLayout.js`, instead of `@container`;
+- no `@layer`, which Safari before 15.4 ignores;
+- no `:has()`;
+- `:focus-visible` in its own rule, never grouped with `:hover` or `:focus`, because Safari before 15.4 drops the whole rule;
+- `transition-duration: 0.01ms` rather than `transition: none` under `prefers-reduced-motion` wherever code waits for `transitionend`;
+- drawers, modals and overlays confined inside `.kiwi-wrap` with `position: absolute`, never `position: fixed`, so that they stay inside an embedding page.
+
+It also left temporary `--brand-*` and `--comp-*` aliases to keep unmigrated components styled. Remove those.
 
 ### CSS namespace and isolation
 
@@ -963,6 +1140,7 @@ If theme files are generated by a build step, the generated output must also be 
 - Generation must be deterministic and idempotent: stable ordering, formatting and line endings, and no timestamps, build hashes or other volatile content.
 - Only write a theme file when its content has actually changed. Compare against the existing file and skip the write, so that theme files do not change in every commit and file modification times are preserved.
 - Add a check (for example in `yarn lint` or CI) that fails if committed generated themes are out of date.
+- `vue3-20261119` already has a generator that meets the first two points: `scripts/build-themes.js` with a theme builder in `src/styles/themes/_builder.scss`. It compiles the 12 themes from SCSS maps into commented, unminified `static/themes/<name>/theme.css`, writing a file only when it changes. Reuse it. Its themes claim WCAG AA contrast (AAA for High Contrast), but no test checks that: add one.
 - Generated themes should be human-readable and documented as templates, including comments describing the design tokens.
 
 ## 14. Responsive Design & Embedded Applications
@@ -1026,6 +1204,16 @@ The application should support a clean mounting and unmounting lifecycle, includ
 
 Multiple application instances and their interactions with global state should be considered carefully.
 
+`vue3-20261119` (plan 11) implemented most of this. Review it and port it:
+
+- `layout` configuration: `mode`, `mountTarget`, `autoMount`, `assetBaseUrl`, `showStateBrowser`, `showHeader`, `showSidebar`, `allowChannelSwitch`, `fixedChannel`, `defaultMessageLayout`;
+- `createKiwiApp()`, `kiwi.mount()` and `kiwi.unmount()` in `src/embed.js`;
+- `docs/embedding.md`.
+
+In embedded mode it turns off the document title, the favicon badge and the `beforeunload` handler, and scopes keyboard shortcuts to `.kiwi-wrap`. In full mode it still sends QUIT from a `window` `unload` listener, which Chromium now restricts. Use `pagehide` instead.
+
+It kept a single global state, so a second instance on the same page would share state. Fixed-channel locking is spread over several files (`state.js`, `InputHandler.js`, `IrcClient.js`, `MessageList.vue`, `UserBox.vue`, `ContainerHeader.vue`). Consider centralising it.
+
 ### Use as a module in other Vue 3 projects (optional)
 
 If practical, KiwiIRC should also be usable as an importable module (a library build) that can be integrated into another Vue 3 project, in addition to the standalone and embedded builds. This is a nice-to-have, not a hard requirement. Do not compromise the main architecture for it, but design with it in mind where this is cheap.
@@ -1057,7 +1245,7 @@ This baseline conflicts with several features this prompt asks for or implies. R
 | Feature | Needed for | Minimum versions | With the baseline above |
 |---|---|---|---|
 | Import maps | ES module plugins sharing Kiwi's Vue (section 5) | Chrome 89, Firefox 108, Safari 16.4 | Needs `es-module-shims`, or a plugin loading design without import maps |
-| Container size queries | Layouts based on container size (this section) | Chrome 105, Firefox 110, Safari 16 | Needs a `ResizeObserver` fallback, or viewport-only layouts on older browsers |
+| Container size queries | Layouts based on container size (this section) | Chrome 105, Firefox 110, Safari 16 | Needs a `ResizeObserver` fallback. `vue3-20261119` shows a working one (section 13) |
 | `<dialog>`, `inert` | Accessible modals and focus trapping (section 13) | Safari 15.4 and 15.5, Firefox 98 and 112 | Needs polyfills or a custom focus trap |
 | ES2022 syntax | Section 19 | Safari 15 and later for parts of it | Must be transpiled by the build targets |
 
@@ -1171,6 +1359,19 @@ Requirements:
 - Keep persistence separate from transient runtime state.
 - Version the stored format, so that later changes can migrate it.
 
+`vue3-20261119` (plan 06) already implemented much of this in `src/libs/StatePersistence.js` and `src/libs/storage/Local.js`. Review it and port it:
+
+- separate records `<prefix>:global`, `:networks`, `:netsettings:<netKey>` and `:bufsettings:<netKey>`;
+- independent `storage.save*` switches;
+- per-network and per-buffer settings keyed by the `005 NETWORK` name, falling back to the server name until `005` arrives, and applied when it does;
+- debounced writes triggered by explicit change events, with no deep watcher;
+- guards against `QuotaExceededError` and `SecurityError`.
+
+Two lessons from it:
+
+- **Event-driven saving only works if every change goes through a function that emits the event.** Components that edit network settings with `v-model` directly no longer triggered a save. Make the stored objects impossible to change any other way, for example frozen in development builds.
+- It folds buffer names with `toLowerCase()`, not with the network's `CASEMAPPING` (see section 3).
+
 ### Existing users' stored data
 
 Backwards compatibility of the configuration format is not required. Users' data in `localStorage` is different. Users who upgrade must not silently lose their saved networks, passwords and settings.
@@ -1178,6 +1379,7 @@ Backwards compatibility of the configuration format is not required. Users' data
 - Provide a one-time import of the current stored state into the new format, run on first start, and keep the old data until the import has succeeded.
 - If some data cannot be imported, tell the user what was lost, rather than failing silently.
 - If the maintainer decides against an import, record that decision in `questions.md` and state it in the release notes.
+- `vue3-20261119` has a one-way migration from the old `kiwi-state` record that can serve as the starting point.
 
 Saved passwords (server, SASL, NickServ, bouncer) are stored in plain text in `localStorage` today. Decide, and document, what is stored, whether the user can opt out of storing it, and how this interacts with embedded deployments.
 
@@ -1199,11 +1401,22 @@ Provide a dedicated management interface in Settings.
 
 Ignored users should not automatically open private-message buffers. Apply ignore rules before creating query buffers.
 
+`vue3-20261119` has `src/libs/IgnoreManager.js`. It provides:
+
+- persistent ignores per network and global;
+- matching on `nick!ident@host` wildcards and `$a:account`;
+- query buffers suppressed for ignored users, with one rate-limited note in the server buffer;
+- extended `/ignore` and `/unignore` commands.
+
+The Settings interface and the `UserBox` toggle were not done: the toggle still sets a session-only flag.
+
 ### Channel parting behaviour
 
 Fix cases where leaving busy channels causes messages arriving during the part operation to recreate or reopen buffers.
 
 Parting behaviour should be reliable even when messages are still arriving.
+
+`vue3-20261119` added a `partingBuffers` guard on the network. It drops events for a channel being parted until our own PART is confirmed, or a 10-second timeout passes. Start from it.
 
 ### Network disconnection
 
@@ -1322,6 +1535,8 @@ Maintain appropriate ESLint and Stylelint rules, including accessibility and Vue
 
 Do not weaken linting rules simply to make migrations easier.
 
+`vue3-20261119` did exactly that: a "legacy override" block in `eslint.config.mjs` turned off `no-useless-assignment` (47 places) and some Vue and accessibility rules until the components were rewritten. Fix the code instead. If a rule truly must be relaxed temporarily, do it with a comment on each line that references a plan.
+
 ### JSDoc
 
 Use JSDoc where appropriate, particularly for:
@@ -1392,6 +1607,10 @@ Keep it concise, structured and useful.
 Update it whenever meaningful progress is made or important information is discovered.
 
 Do not turn it into a dumping ground for implementation details that belong in individual plans.
+
+- Keep it under about 100 lines. Every session reads it in full. `vue3-20261119`'s copy grew to 226 lines of per-plan detail, including bundle sizes repeated after every plan.
+- Move finished plans' handoff notes into the plans themselves, and keep only what later plans need.
+- Before recording a commit SHA, check that it exists (`git cat-file -e <sha>`). After a rebase, update the SHAs. `vue3-20261119`'s memory cites commits that are not in its history, and "(this commit)" placeholders.
 
 ### revisit-decisions.md
 
@@ -1483,6 +1702,16 @@ next-step: <one line>
 
 The body then covers the items listed under "Planning requirements" in section 2.
 
+The plans in `vue3-20261119`'s `plans2/` are a good model for the body. Each one has:
+
+- a goal and architecture paragraph;
+- the global constraints repeated;
+- a "Review Focus" list of the points most likely to go wrong;
+- tasks that list the files to create, change and delete, and the interfaces each task consumes and produces;
+- one verification gate at the end.
+
+They stay between 70 and 130 lines. Keep that size, but end each plan in several commits (section 2).
+
 ### Requirements for every planning and implementation run
 
 At the beginning of each run:
@@ -1512,7 +1741,7 @@ Use the project's linting, unit testing, build and end-to-end testing infrastruc
 
 The intended verification gate includes:
 
-- `yarn lint`
+- `yarn lint`, which must pass on a fresh clone, before any build or test has run. On `vue3-20261119` it failed there, because the gitignored generated icon file did not exist yet. CI hid it by running the tests first. Either commit generated sources, or generate them in a `prepare` or `pre*` script that every entry point runs.
 - `yarn test:unit` (keep this script name when moving from `vue-cli-service test:unit` to Vitest)
 - `yarn build`
 - Relevant Playwright end-to-end tests, including automated accessibility (axe) checks.
@@ -1595,6 +1824,7 @@ The modernisation should ultimately deliver:
 44. Measured performance targets met against the baselines (section 7).
 45. `build-temp/` and `docs-temp/` removed.
 46. Every requirement classified v3.0 met. v3.x items are recorded in the plans, with their design hooks in place.
+47. Every reusable part of `vue3-20261119` listed in section 0 either ported, or replaced with the reason recorded in the plans. None of its "do not repeat" items present.
 
 ## 23. Working Principles
 
