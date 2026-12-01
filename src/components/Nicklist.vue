@@ -26,12 +26,20 @@
                 {{ allUsersCount }}
             </div>
         </div>
+        <!--
+            A new scroller for each buffer: after a jump (restoring a buffer's position), its rows
+            for the previous range stay in place until a continuous update, and switching to a
+            small buffer showed them over the new rows
+        -->
         <RecycleScroller
+            :key="buffer.id"
             ref="scroller"
             :items="sortedUsers"
             :item-size="itemSize"
             :key-field="'id'"
             class="kiwi-nicklist-users"
+            @scroll.native.passive="onScroll"
+            @hook:mounted="onScrollerMounted"
         >
             <template #default="{ item }">
                 <nicklist-user :key="item.id" :user="item" :nicklist="self" :network="network" />
@@ -111,16 +119,9 @@ export default {
         // the list as it is on screen
         this.$watch(() => this.trackUsers(), () => this.syncUsers());
     },
-    mounted() {
-        // RecycleScroller sets its height in a $nextTick of its own mount, then renders it: wait
-        // for that, or scrolling down would be clamped to 0
-        this.$nextTick(() => this.restorePosition());
-        this.$refs.scroller.$el.addEventListener('scroll', this.onScroll, { passive: true });
-    },
     beforeDestroy() {
         // The sidebar shows something else or closes
         this.savePosition();
-        this.$refs.scroller.$el.removeEventListener('scroll', this.onScroll);
     },
     methods: {
         // Reads everything the order depends on, so that the watcher set in created() runs
@@ -212,14 +213,11 @@ export default {
         syncUsers() {
             const s = this.sorted;
             if (this.sortSignature() !== s.signature) {
-                const bufferChanged = s.bufferId !== this.buffer.id;
-                if (bufferChanged) {
+                // The scroller of the new buffer restores its position when it mounts
+                if (s.bufferId !== this.buffer.id) {
                     this.savePosition();
                 }
                 this.resetUsers();
-                if (bufferChanged) {
-                    this.restorePosition();
-                }
                 return;
             }
 
@@ -310,8 +308,15 @@ export default {
             }
             return this.lastScrollTop;
         },
-        onScroll() {
-            this.lastScrollTop = this.$refs.scroller.$el.scrollTop;
+        onScroll(event) {
+            this.lastScrollTop = event.target.scrollTop;
+        },
+        // A scroller is mounted with the nicklist, then for each buffer (see its key)
+        onScrollerMounted() {
+            this.lastScrollTop = 0;
+            // RecycleScroller sets its height in a $nextTick of its own mount, then renders it:
+            // wait for that, or scrolling down would be clamped to 0
+            this.$nextTick(() => this.restorePosition());
         },
         // Scrolls so that the anchor user stays where it was on screen. Runs after the render, so
         // that the scroller has its new height, and before the browser paints
