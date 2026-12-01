@@ -270,12 +270,16 @@ export default {
                 newBuffer.flags.has_opened = true;
             }
 
-            this.auto_scroll = true;
+            this.setAutoScroll(true);
             this.force_smooth_scroll = false;
             this.$nextTick(() => {
                 this.scrollToBottom();
             });
         },
+    },
+    created() {
+        // Last scrollTop seen by onListScroll() or set by scrollToBottom(), not reactive
+        this.lastScrollTop = 0;
     },
     mounted() {
         this.addCopyListeners();
@@ -540,31 +544,38 @@ export default {
                 this.toggleMessageInfo(message);
             }
         },
-        updateAutoScrollFromPosition() {
-            let el = this.$el;
-            let scrolledUpByPx = el.scrollHeight - (el.offsetHeight + el.scrollTop);
-
-            if (scrolledUpByPx > BOTTOM_SCROLL_MARGIN) {
-                this.auto_scroll = false;
-                this.buffer.isMessageTrimming = false;
-            } else {
-                this.auto_scroll = true;
-                this.buffer.isMessageTrimming = true;
-            }
+        setAutoScroll(autoScroll) {
+            this.auto_scroll = autoScroll;
+            this.buffer.isMessageTrimming = autoScroll;
         },
         onListScroll() {
             // Follow the user's scrolling, not only new messages: otherwise auto_scroll stays
             // true after scrolling up and every link preview that loads (and resizes the list)
-            // snaps it back to the bottom. Content growing while we are at the bottom fires no
-            // scroll event, and our own scrollToBottom() lands at the bottom, so neither
-            // turns auto scrolling off.
-            this.updateAutoScrollFromPosition();
+            // snaps it back to the bottom.
+            //
+            // Only a scroll up (scrollTop going down) turns auto scrolling off. The browser
+            // dispatches a pending scroll event (eg. from our own scrollToBottom()) before it
+            // runs the resize observers of that frame: if an image or a preview has just grown
+            // the content, the list looks scrolled up although nobody moved it, and the resize
+            // observer would then leave it a little above the bottom. Growing content never
+            // lowers scrollTop.
+            let el = this.$el;
+            let scrollTop = el.scrollTop;
+            let isScrollingUp = scrollTop < this.lastScrollTop;
+            this.lastScrollTop = scrollTop;
+
+            let scrolledUpByPx = el.scrollHeight - (el.offsetHeight + scrollTop);
+            if (scrolledUpByPx <= BOTTOM_SCROLL_MARGIN) {
+                this.setAutoScroll(true);
+            } else if (isScrollingUp) {
+                this.setAutoScroll(false);
+            }
         },
         checkScrollingState() {
-            // We need to know at this point (before the DOM has updated with new messages) if we
-            // are at the bottom of the messagelist or not, otherwise once the DOM has updated then
-            // it is too late to determine if we should auto scroll down
-            this.updateAutoScrollFromPosition();
+            // auto_scroll follows the scroll events (onListScroll). Reading the position again
+            // here, before the DOM updates with new messages, would hit the same race with
+            // content that has grown but not been scrolled to yet.
+            this.buffer.isMessageTrimming = this.auto_scroll;
 
             if (this.force_smooth_scroll !== null) {
                 this.smooth_scroll = this.force_smooth_scroll;
@@ -586,6 +597,7 @@ export default {
         },
         scrollToBottom() {
             this.$el.scrollTop = this.$el.scrollHeight;
+            this.lastScrollTop = this.$el.scrollTop;
         },
         maybeScrollToBottom() {
             if (this.auto_scroll) {
