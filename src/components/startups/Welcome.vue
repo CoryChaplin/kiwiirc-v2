@@ -68,6 +68,7 @@
 
                 <captcha
                     :network="network"
+                    @ready="handleCaptcha"
                 />
 
                 <button
@@ -99,6 +100,7 @@ import _ from 'lodash';
 import * as Misc from '@/helpers/Misc';
 import Logger from '@/libs/Logger';
 import BouncerProvider from '@/libs/BouncerProvider';
+import * as CaptchaTicket from '@/libs/CaptchaTicket';
 import Captcha from '@/components/Captcha';
 import StartupLayout from './CommonLayout';
 
@@ -124,6 +126,7 @@ export default {
             connectWithoutChannel: false,
             showPlainText: false,
             captchaReady: false,
+            autoConnectPending: false,
             termsAccepted: false,
         };
     },
@@ -222,6 +225,10 @@ export default {
                 ready = false;
             }
 
+            if (CaptchaTicket.isEnabled(this.startupOptions) && !this.captchaReady) {
+                ready = false;
+            }
+
             return ready;
         },
     },
@@ -295,6 +302,9 @@ export default {
 
         if (options.autoConnect && this.readyToStart) {
             this.startUp();
+        } else if (options.autoConnect && CaptchaTicket.isEnabled(options)) {
+            // Connect once the captcha is solved
+            this.autoConnectPending = true;
         }
     },
     methods: {
@@ -427,6 +437,13 @@ export default {
         },
         handleCaptcha(isReady) {
             this.captchaReady = isReady;
+
+            if (isReady && this.autoConnectPending) {
+                this.autoConnectPending = false;
+                if (this.readyToStart) {
+                    this.startUp();
+                }
+            }
         },
         connectOptions() {
             let options = Object.assign({}, this.$state.settings.startupOptions);
