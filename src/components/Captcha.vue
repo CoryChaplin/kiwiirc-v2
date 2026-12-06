@@ -9,6 +9,7 @@
 'kiwi public';
 
 import Logger from '@/libs/Logger';
+import * as CaptchaTicket from '@/libs/CaptchaTicket';
 
 let log = Logger.namespace('Captcha');
 
@@ -24,6 +25,16 @@ export default {
     },
     created() {
         let options = this.$state.settings.startupOptions;
+
+        // "ctcp" mode: the captcha is solved up front and the token is sent to an IRC bot
+        // that verifies it (see libs/CaptchaTicket). Emits 'ready' (true/false) and 'failed'.
+        if (CaptchaTicket.isEnabled(options)) {
+            this.stopCaptchaTicket = CaptchaTicket.onStatus(this.captchaTicketStatus);
+            CaptchaTicket.start(options);
+            this.$nextTick(() => this.captchaTicketStatus(CaptchaTicket.getStatus()));
+            return;
+        }
+
         this.captchaSiteId = options.captchaSiteId || options.recaptchaSiteId || '';
         try {
             this.captchaUrl = new URL(options.captchaUrl || options.recaptchaUrl || 'https://www.google.com/recaptcha/api.js');
@@ -52,7 +63,18 @@ export default {
             }
         });
     },
+    beforeDestroy() {
+        if (this.stopCaptchaTicket) {
+            this.stopCaptchaTicket();
+        }
+    },
     methods: {
+        captchaTicketStatus(status) {
+            this.$emit('ready', status === 'ready');
+            if (status === 'failed') {
+                this.$emit('failed');
+            }
+        },
         getCaptcha() {
             return window.grecaptcha ?? window.turnstile ?? window.hcaptcha;
         },

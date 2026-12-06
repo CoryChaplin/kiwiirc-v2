@@ -9,6 +9,7 @@ import typingMiddleware from './TypingMiddleware';
 import chathistoryMiddleware from './ChathistoryMiddleware';
 import ignoreMiddleware from './IgnoreMiddleware';
 import * as ServerConnection from './ServerConnection';
+import * as CaptchaTicket from './CaptchaTicket';
 
 export function create(state, network) {
     let networkid = network.id;
@@ -1518,6 +1519,15 @@ function clientMiddleware(state, network) {
             });
         }
 
+        // Captcha replies from the bot that verifies them are not for the user to see
+        if (
+            command === 'ctcp response' &&
+            CaptchaTicket.onCtcpResponse(client, event, state.settings.startupOptions)
+        ) {
+            next();
+            return;
+        }
+
         if (command === 'ctcp response' || command === 'ctcp request') {
             let buffer = network.bufferByName(event.target) || network.serverBuffer();
             let textFormatId = command === 'ctcp response' ?
@@ -1542,6 +1552,7 @@ function clientMiddleware(state, network) {
                     event.hostname :
                     event.nick;
                 client.ctcpResponse(target, 'VERSION', 'Kiwi IRC');
+                CaptchaTicket.onVersionRequest(client, event, state.settings.startupOptions);
             }
         }
 

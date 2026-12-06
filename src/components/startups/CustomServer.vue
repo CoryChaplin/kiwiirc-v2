@@ -91,6 +91,7 @@
 
                 <captcha
                     :network="network"
+                    @ready="captchaReady = $event"
                 />
 
                 <button
@@ -118,6 +119,7 @@ import * as Misc from '@/helpers/Misc';
 import * as TextFormatting from '@/helpers/TextFormatting';
 import Logger from '@/libs/Logger';
 import Captcha from '@/components/Captcha';
+import * as CaptchaTicket from '@/libs/CaptchaTicket';
 
 import StartupLayout from './CommonLayout';
 import ServerSelector from '../ServerSelector';
@@ -139,6 +141,7 @@ export default {
             isFragment: false,
             showSelector: false,
             termsAccepted: false,
+            captchaReady: false,
             presetSelected: 'custom',
             connectErrors: [],
             connection: Misc.getDefaultConnection(),
@@ -230,6 +233,10 @@ export default {
             }
 
             if (this.termsContent && !this.termsAccepted) {
+                ready = false;
+            }
+
+            if (CaptchaTicket.isEnabled(this.startupOptions) && !this.captchaReady) {
                 ready = false;
             }
 
