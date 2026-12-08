@@ -859,6 +859,51 @@ textarea.input.mono {
   border-bottom-left-radius: inherit;
   border-bottom-right-radius: inherit;
 }
+/* .btn-cta is a skin without a shape: a card foot gives it the design system's geometry. */
+.modal-foot > .btns > .btn-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  height: 2.375rem;
+  padding: 0 1.125rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+}
+.kiwi-wrap .btn-cta:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* Pending action: the label carries the state, the spinner is decorative. */
+.btn-cta.loading {
+  pointer-events: none;
+}
+
+/* Inline spinner; .on-accent sits on an accent-soft fill. */
+.spinner {
+  display: inline-block;
+  width: 1.05rem;
+  height: 1.05rem;
+  border: 2px solid color-mix(in srgb, var(--color-accent) 25%, transparent);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+  vertical-align: -.2rem;
+}
+.spinner.on-accent {
+  border-color: color-mix(in srgb, var(--color-on-accent-soft) 35%, transparent);
+  border-top-color: var(--color-on-accent-soft);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 1.4s;
+  }
+}
 .surface-sh,
 .modal-sh {
   width: 1.875rem;
