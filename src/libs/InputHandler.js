@@ -444,12 +444,23 @@ inputCommands.unignore = function inputCommandUnignore(event, command, line, con
         return;
     }
 
+    // ignored_list is what IgnoreMiddleware filters on: clearing only the user flag
+    // left the nick blocked. Match case-insensitively, like the middleware, and
+    // accept a nick that is no longer online.
+    let lower = toUnignore.toLowerCase();
+    let wasIgnored = network.ignored_list.some((n) => n.toLowerCase() === lower);
+    network.ignored_list = network.ignored_list.filter((n) => n.toLowerCase() !== lower);
+
     let user = this.state.getUser(network.id, toUnignore);
     if (user) {
+        wasIgnored = wasIgnored || user.ignore;
         user.ignore = false;
+    }
+
+    if (wasIgnored) {
         this.state.addMessage(buffer, {
             nick: '*',
-            message: 'No longer ignoring ' + user.nick,
+            message: 'No longer ignoring ' + (user ? user.nick : toUnignore),
             type: 'message',
         });
     }
