@@ -504,6 +504,10 @@ function clientMiddleware(state, network) {
                 return;
             }
 
+            // A notice without a conversation is redirected to another buffer below, so note now
+            // whether a conversation with the sender exists.
+            let hasConversation = !!state.getBufferByName(networkid, bufferName);
+
             // Notices from somewhere when we don't have an existing buffer for them should go into
             // the server tab. ie. notices from servers
             if (event.type === 'notice') {
@@ -530,6 +534,19 @@ function clientMiddleware(state, network) {
             let pmBlock = network.isNickExemptFromPmBlocks(event.nick);
             let blockNewPms = state.setting('buffers.block_pms');
             let buffer = state.getBufferByName(networkid, bufferName);
+
+            // A notice from someone we have no conversation with is a new PM too: without this,
+            // it reached the active buffer even with new PMs blocked. Services and declared bots
+            // keep their notices (account replies, game bots).
+            if (event.type === 'notice' && blockNewPms && isPrivateMessage && !hasConversation) {
+                let exemptNicks = (state.setting('buffers.block_pms_exempt') || [])
+                    .map((n) => String(n).toLowerCase());
+                let isExempt = exemptNicks.includes(event.nick.toLowerCase()) ||
+                    !!(event.tags && (event.tags.bot !== undefined || event.tags['draft/bot'] !== undefined));
+                if (!isExempt) {
+                    buffer = null;
+                }
+            }
 
             let textFormatType = 'privmsg';
             if (event.type === 'action') {

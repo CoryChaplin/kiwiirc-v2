@@ -65,6 +65,7 @@ export const configTemplates = {
             coloured_nicklist: true,
             colour_nicknames_in_messages: true,
             block_pms: false,
+            block_pms_exempt: ['NickServ', 'ChanServ', 'MemoServ', 'OperServ', 'BotServ', 'HostServ', 'Global'],
             show_emoticons: true,
             extra_formatting: true,
             mute_sound: false,
