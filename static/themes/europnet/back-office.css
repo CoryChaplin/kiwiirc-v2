@@ -2017,3 +2017,408 @@ label.opt-row.pick.boxed:hover {
     animation: none;
   }
 }
+
+/* Settings section: a floating card holding option rows. */
+.settings-group {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-1);
+  overflow: hidden;
+}
+.settings-group + .settings-group {
+  margin-top: .9rem;
+}
+.sg-head {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .6rem .9rem;
+  font-weight: var(--weight-extrabold);
+  color: var(--color-accent);
+  border-bottom: 1px solid var(--color-border);
+}
+.sg-head .sg-ic {
+  color: var(--color-text-muted);
+}
+.sg-body {
+  padding: .35rem .9rem .55rem;
+}
+/* Splits a section body without opening a new card; .sg-sub-n is the nuance, in normal case. */
+.sg-sub {
+  padding: .55rem 0 .1rem;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-extrabold);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--color-text-muted);
+}
+.sg-body > .sg-sub:first-child {
+  border-top: 0;
+}
+.sg-sub .sg-sub-n {
+  margin-left: .35rem;
+  font-weight: var(--weight-bold);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Switch. State comes from .on; the element is a role="switch" button. */
+.tgl {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.4rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--color-border-strong);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease);
+}
+.tgl.on {
+  background: var(--color-accent-fill);
+}
+.tgl::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: var(--color-surface);
+  transition: left var(--duration-fast) var(--ease);
+}
+.tgl.on::after {
+  left: 1.1rem;
+}
+.tgl:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* A standalone target: 44px under the finger, overlaid out of flow. */
+.tgl::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+/* Option row extensions.
+   .opt-sub   a checkbox under a switch, qualifying what it does; present only while it is on.
+   .wrap      the control drops below the label when it does not fit beside it.
+   .off       the row does not apply right now: dimmed and inert.
+   .opt-lock  a setting fixed for this person, nothing to change. */
+.opt-row .opt-sub {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  margin-top: .35rem;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.opt-row .opt-sub::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+}
+.opt-row.wrap {
+  flex-wrap: wrap;
+  row-gap: .4rem;
+}
+/* Below this basis the control wraps, instead of the label collapsing into a column. */
+.opt-row.wrap .opt-label {
+  flex: 1 1 8rem;
+}
+.opt-row.wrap .opt-ctrl {
+  flex-shrink: 1;
+  min-width: 0;
+  margin-left: auto;
+}
+.opt-row.off {
+  opacity: var(--opacity-disabled);
+  pointer-events: none;
+}
+.opt-row .opt-lock {
+  width: 2.4rem;
+  text-align: center;
+  font-size: .85rem;
+  color: var(--color-text-muted);
+}
+
+/* A row that opens a sub-view; the whole row is the button. The reset sits in :where() so
+   the rule between rows (.opt-row + .opt-row) still applies. */
+:where(button.opt-row.as-btn) {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.opt-row.as-btn {
+  min-height: 2.75rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease);
+}
+.opt-row.as-btn:hover {
+  background: var(--color-bg-hover);
+}
+.opt-row.as-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.opt-row.as-btn .as-val {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+.opt-row.as-btn .as-chev {
+  font-size: .7rem;
+  color: var(--color-text-muted);
+}
+
+/* "New" mark, until first opened. Dashed: neither an actionable chip nor a state flag. */
+.tagx {
+  display: inline-block;
+  margin-left: .3rem;
+  padding: 0 .4rem;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-extrabold);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  vertical-align: .1em;
+  white-space: nowrap;
+}
+/* On the brand rail: rail inks, solid rule (dashes get lost there). */
+.rl .tagx {
+  border-style: solid;
+  border-color: var(--rail-muted);
+  color: var(--rail-fg);
+}
+
+/* Today's count under a filter. A fact, not a call to action: secondary ink, never the
+   mention colour. */
+.ss-n {
+  display: block;
+  margin-top: .05rem;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-secondary);
+}
+.ss-n-row {
+  margin-top: -.3rem;
+  padding: 0 0 .35rem;
+}
+/* A filter paused for the moment; the pause glyph carries the meaning, not a colour. */
+.ss-paused {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  margin-top: .2rem;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+.ss-paused i {
+  color: var(--color-text-muted);
+}
+
+/* Range with two thumbs: two native range inputs stacked, so keyboard and screen readers
+   work as usual. --lo and --hi (bound positions, % of the range) are set on .range2. A
+   native thumb travels centre to centre, so the track stops half a thumb from each end. The
+   visible thumb is 1.35rem inside a transparent border: 44px under the finger. */
+.age2 {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+.age2 .age-val {
+  width: 2.25rem;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: var(--text-base);
+  font-weight: var(--weight-extrabold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+.range2 {
+  position: relative;
+  flex: 1;
+  height: 2.75rem;
+}
+.range2 .r2-track {
+  position: absolute;
+  top: 50%;
+  left: 22px;
+  right: 22px;
+  height: .3rem;
+  margin-top: -.15rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-border-strong);
+}
+.range2 .r2-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--lo, 0%);
+  right: calc(100% - var(--hi, 100%));
+  border-radius: inherit;
+  background: var(--color-accent-fill);
+}
+.range2 input[type=range] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.range2 input[type=range]::-webkit-slider-runnable-track {
+  background: none;
+}
+.range2 input[type=range]::-moz-range-track {
+  background: none;
+}
+.range2 input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  border: calc((44px - 1.35rem) / 2) solid transparent;
+  border-radius: 50%;
+  background: var(--color-accent-fill) padding-box;
+  box-shadow: inset 0 0 0 3px var(--color-surface);
+  cursor: grab;
+}
+.range2 input[type=range]::-moz-range-thumb {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: calc((44px - 1.35rem) / 2) solid transparent;
+  border-radius: 50%;
+  background: var(--color-accent-fill) padding-box;
+  box-shadow: inset 0 0 0 3px var(--color-surface);
+  cursor: grab;
+}
+.range2 input[type=range]:active::-webkit-slider-thumb {
+  cursor: grabbing;
+}
+.range2 input[type=range]:active::-moz-range-thumb {
+  cursor: grabbing;
+}
+/* Focus recolours the thumb's ring: an outer ring would circle the invisible 44px. */
+.range2 input[type=range]:focus-visible {
+  outline: none;
+}
+.range2 input[type=range]:focus-visible::-webkit-slider-thumb {
+  box-shadow: inset 0 0 0 3px var(--color-accent);
+}
+.range2 input[type=range]:focus-visible::-moz-range-thumb {
+  box-shadow: inset 0 0 0 3px var(--color-accent);
+}
+.range2:has(input:disabled) {
+  opacity: var(--opacity-disabled);
+}
+
+/* Masked link in a message: a chip aligned on the text line. It has a fill and a rule, so
+   it is a standalone target: 44px under the finger. */
+.chip.ret-link {
+  position: relative;
+  vertical-align: middle;
+}
+.chip.ret-link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+}
+.chip.ret-link i {
+  font-size: .7rem;
+}
+
+/* Rail entry for the PM safety settings, injected above the private messages. Same
+   geometry as a native rail entry (3px edge, 8px + 5px inset). The subtitle carries the
+   state in --rail-fg: fainter rail inks fall under 4.5:1 at the top of the gradient. The
+   shield turns green when any protection is on; the subtitle says so in words. */
+.rl.ss {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .35rem .5rem .35rem 13px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: none;
+  font: inherit;
+  color: var(--rail-fg);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease);
+}
+.rl.ss:hover:not(.active) {
+  background: var(--rail-hover);
+}
+.rl.ss.active {
+  background: var(--rail-active);
+  border-left-color: var(--color-accent-soft);
+}
+.rl.ss:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+.rl.ss .ic {
+  width: 1rem;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: .95rem;
+  color: var(--rail-faint);
+}
+.rl.ss .ic.on {
+  color: var(--color-success);
+}
+.rl.ss .ss-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.rl.ss .rl-nm {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rl.ss.active .rl-nm {
+  color: var(--white);
+  font-weight: var(--weight-extrabold);
+}
+.rl.ss .ss-st {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  color: var(--rail-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
