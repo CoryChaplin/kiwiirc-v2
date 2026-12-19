@@ -382,6 +382,22 @@ export default class PendingMessages {
         // it was actually delivered), and the resend UI needs its rawText/type/buffer.
     }
 
+    // Settle the in-flight messages to a target the server refused to deliver to (eg. a user
+    // mode of the target), so they never turn into resendable failures. Returns those messages.
+    refuse(targetName) {
+        let client = this.network.ircClient;
+        let refused = this.entries.filter(
+            (entry) => entry.state === 'pending' && client.caseCompare(entry.targetName, targetName)
+        );
+        refused.forEach((entry) => {
+            this.removeEntry(entry);
+            entry.message.pending = false;
+            entry.message.show_pending = false;
+            entry.message.send_refused = true;
+        });
+        return refused.map((entry) => entry.message);
+    }
+
     // Flag every in-flight message as failed, eg. when the connection drops.
     failAll() {
         this.entries.forEach((entry) => {

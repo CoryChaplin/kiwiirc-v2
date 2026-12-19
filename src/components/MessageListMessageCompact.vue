@@ -28,6 +28,7 @@
                 : '',
             props.message.pending ? 'kiwi-messagelist-message--pending' : '',
             props.message.send_failed ? 'kiwi-messagelist-message--send-failed' : '',
+            props.message.send_refused ? 'kiwi-messagelist-message--send-refused' : '',
             (props.message.user && props.m().userMode(props.message.user))
                 ? `kiwi-messagelist-message--user-mode-${props.m().userMode(props.message.user)}`
                 : '',

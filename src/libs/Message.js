@@ -60,10 +60,12 @@ export default class Message {
         // pending = sent but not yet acknowledged by the server echo
         // show_pending = pending has outlasted the loader delay (fast sends never surface it)
         // send_failed = no acknowledgement arrived (connection lost / timeout)
+        // send_refused = the server refused it for a setting of the target (not resendable)
         // just_confirmed = transient flag set on ack, cleared by a timer, to flash a delivery tick
         this.pending = !!message.pending;
         this.show_pending = false;
         this.send_failed = false;
+        this.send_refused = false;
         this.just_confirmed = false;
 
         // We don't want the user object to be enumerable
