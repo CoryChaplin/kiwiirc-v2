@@ -31,21 +31,6 @@
 
             <slot name="before" />
 
-            <div v-if="pluginTopElements.length" class="kiwi-container-top">
-                <component
-                    :is="plugin.component"
-                    v-for="plugin in pluginTopElements"
-                    :key="plugin.id"
-                    :plugin-props="{
-                        buffer,
-                        container: self,
-                    }"
-                    v-bind="plugin.props"
-                    :network="network"
-                    :buffer="buffer"
-                />
-            </div>
-
             <not-connected
                 v-if="buffer.getNetwork().state !== 'connected' && !buffer.isServer()"
                 :buffer="buffer"
@@ -53,18 +38,30 @@
             />
 
             <div class="kiwi-container-content">
-                <template v-if="buffer.isServer()">
-                    <server-view :network="network" />
-                </template>
-                <template v-else>
-                    <message-list :buffer="buffer" />
-                    <sidebar
-                        v-if="!buffer.isSpecial()"
-                        :network="network"
-                        :buffer="buffer"
-                        :sidebar-state="sidebarState"
-                    />
-                </template>
+                <div class="kiwi-container-main">
+                    <div v-if="pluginTopElements.length" class="kiwi-container-top">
+                        <component
+                            :is="plugin.component"
+                            v-for="plugin in pluginTopElements"
+                            :key="plugin.id"
+                            :plugin-props="{
+                                buffer,
+                                container: self,
+                            }"
+                            v-bind="plugin.props"
+                            :network="network"
+                            :buffer="buffer"
+                        />
+                    </div>
+                    <server-view v-if="buffer.isServer()" :network="network" />
+                    <message-list v-else :buffer="buffer" />
+                </div>
+                <sidebar
+                    v-if="!buffer.isServer() && !buffer.isSpecial()"
+                    :network="network"
+                    :buffer="buffer"
+                    :sidebar-state="sidebarState"
+                />
 
                 <slot name="after" />
             </div>
@@ -279,6 +276,16 @@ export default {
     max-width: 430px;
     z-index: 1;
     transition: right 0.2s, top 0s;
+}
+
+/* The chat column: plugin content on top, then the list. The sidebar sits beside it, so
+   content pinned above the list never pushes the sidebar down. */
+.kiwi-container-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
 }
 
 /* Plugin content pinned above the message list: it never scrolls with it. */

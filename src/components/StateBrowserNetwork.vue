@@ -231,6 +231,20 @@
                         />
                     </div>
                 </transition-expand>
+                <div
+                    v-if="type === 'queries' && show_queries && pluginQueryElements.length
+                        && !channel_filter_display"
+                    class="kiwi-statebrowser-queries-top"
+                >
+                    <component
+                        :is="plugin.component"
+                        v-for="plugin in pluginQueryElements"
+                        :key="plugin.id"
+                        :plugin-props="{ network }"
+                        v-bind="plugin.props"
+                        :network="network"
+                    />
+                </div>
                 <transition-expand>
                     <div
                         v-if="itemBuffers.length && (
@@ -260,6 +274,7 @@
 import _ from 'lodash';
 import * as Misc from '@/helpers/Misc';
 import * as bufferTools from '@/libs/bufferTools';
+import GlobalApi from '@/libs/GlobalApi';
 import AutoComplete from './AutoComplete';
 import BufferSettings from './BufferSettings';
 import StateBrowserBuffer from './StateBrowserBuffer';
@@ -281,6 +296,7 @@ export default {
             channel_add_input: '',
             show_channels: true,
             show_queries: true,
+            pluginQueryElements: GlobalApi.singleton().stateBrowserQueriesPlugins,
         };
     },
     computed: {
@@ -355,8 +371,10 @@ export default {
             });
 
             Object.entries(types).forEach(([type, buffers]) => {
-                // Always show channels type as it has join controls
-                if (type !== 'channels' && !buffers.length) {
+                // Always show channels type as it has join controls, and queries while a plugin
+                // has an entry at their head
+                let hasEntry = type === 'queries' && this.pluginQueryElements.length;
+                if (type !== 'channels' && !buffers.length && !hasEntry) {
                     delete types[type];
                 }
             });

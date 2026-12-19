@@ -40,6 +40,7 @@ export default class GlobalApi extends EventEmitter {
         this.stateBrowserPlugins = [];
         this.stateBrowserMePlugins = [];
         this.stateBrowserFootPlugins = [];
+        this.stateBrowserQueriesPlugins = [];
         this.bufferTopPlugins = [];
         this.channelHeaderPlugins = [];
         this.queryHeaderPlugins = [];
@@ -172,9 +173,14 @@ export default class GlobalApi extends EventEmitter {
      *     pluginProps { network, user, closeMenu }.
      * - addUi('browser_foot', componentObject)
      *     A control in the row at the foot of the state browser, above the "me" zone.
+     * - addUi('browser_queries', componentObject)
+     *     An entry at the head of a network's private messages, above the conversations. The
+     *     section is shown while an entry is registered, even with no conversation open. The
+     *     component receives props { network }.
      * - addUi('buffer_top', componentObject)
      *     Content pinned at the top of the active buffer, under its header and above the
-     *     message list (after the media viewer when it is open). Rendered for every buffer:
+     *     message list (after the media viewer when it is open), in the chat column: the
+     *     sidebar stays beside it, never below. Rendered for every buffer:
      *     the component decides for which ones it shows, and receives props { network, buffer }.
      * - addUi('header_channel', componentObject)
      * - addUi('header_query', componentObject)
@@ -199,6 +205,9 @@ export default class GlobalApi extends EventEmitter {
             break;
         case 'browser_foot':
             this.stateBrowserFootPlugins.push(plugin);
+            break;
+        case 'browser_queries':
+            this.stateBrowserQueriesPlugins.push(plugin);
             break;
         case 'buffer_top':
             this.bufferTopPlugins.push(plugin);
