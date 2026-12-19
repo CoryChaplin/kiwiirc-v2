@@ -545,6 +545,13 @@ html { --ui-scale: 1; font-size: calc(19.2px * var(--ui-scale)); }
     color: var(--color-text-primary);
 }
 
+/* equiv. .refused — a PM the server refused because of a setting of the person written to.
+   Not a failure: no danger register, the note that follows says why. Secondary ink, not
+   opacity, so nick colours stay readable. */
+.kiwi-messagelist-message--send-refused .kiwi-messagelist-body {
+    color: var(--color-text-secondary);
+}
+
 /* In-flow error messages: danger text on an 8% tint + danger left bar, sitting flat in
    the message flow (rounded in modern / flush in compact, like own/highlight — NOT the
    centered .m-error chip; the general top-of-screen errors are the chip, separate work).
