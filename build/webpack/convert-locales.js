@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const convertPluralKeys = require('./plural-keys');
 
 class ConvertLocalesPlugin {
     apply(compiler) {
@@ -63,7 +64,10 @@ async function convertLocales(fileDependencies, callback) {
 
         const promise = concatLocale()
             .then((data) => i18nextConv.gettextToI18next(locale, data))
-            .then((json) => writeIfChanged(outputPath, json));
+            .then((json) => {
+                const translations = convertPluralKeys(locale, JSON.parse(json));
+                writeIfChanged(outputPath, JSON.stringify(translations, null, 4));
+            });
 
         awaitPromises.add(promise);
         availableLangs.add(lcLocale);

@@ -175,19 +175,19 @@ export default {
             // compact lists every nick (verb agrees with the count); résumé names the
             // first arrival then counts the rest ("…and N others joined").
             if (this.isCompact || n <= 1) {
-                return this.plural('traffic_joined', this.isCompact ? n : 1);
+                return this.$t('traffic_joined', { count: this.isCompact ? n : 1 });
             }
-            return this.plural('traffic_joined_others', n - 1);
+            return this.$t('traffic_joined_others', { count: n - 1 });
         },
         departuresText() {
             let n = this.summary.departures.length;
             // compact lists the nicks then the bare verb; résumé prefixes the count.
             return this.isCompact
-                ? this.plural('traffic_left', n)
-                : this.plural('traffic_left_count', n);
+                ? this.$t('traffic_left', { count: n })
+                : this.$t('traffic_left_count', { count: n });
         },
         nicksText() {
-            return this.plural('traffic_nick_changed', this.summary.nicks.length);
+            return this.$t('traffic_nick_changed', { count: this.summary.nicks.length });
         },
         // compact lists each rename inline ("old → new"); résumé keeps the count. Empty unless we
         // have structured old + new for every event (non-compact, or older messages from before
@@ -203,7 +203,7 @@ export default {
             return evs.map((e) => ({ from: e.nick, to: e.new_nick }));
         },
         modesText() {
-            return this.plural('traffic_mode_changed', this.summary.modes.length);
+            return this.$t('traffic_mode_changed', { count: this.summary.modes.length });
         },
         // Maps each listed nick to its inline style, built once per render. Résumé keeps nicks
         // plain (they inherit the muted line colour → empty map); Compact colours each for
@@ -228,14 +228,6 @@ export default {
                 styles[pr.to] = { color: colour };
             });
             return styles;
-        },
-    },
-    methods: {
-        // i18next v25 resolves fr/en plurals via the _other suffix, but our keys follow the app's
-        // _plural convention; pick the form here (n > 1 = plural for fr/en, the only locales) so it
-        // works regardless of i18next's plural rules. count is passed through for interpolation.
-        plural(base, count, opts) {
-            return this.$t(count > 1 ? `${base}_plural` : base, { count, ...opts });
         },
     },
 };
